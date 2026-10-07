@@ -76,7 +76,9 @@ async function searchBooks(params: SearchParams, sypPerUsd: number): Promise<Boo
         query = query.order("created_at", { ascending: false });
     }
 
-    const { data, error } = await query.limit(60);
+    // Show the whole catalogue on the "all books" page. 1000 is Supabase's
+    // default row cap and is far more than this store will ever hold.
+    const { data, error } = await query.limit(1000);
     if (error) return [];
     return (data ?? []) as Book[];
   } catch {
