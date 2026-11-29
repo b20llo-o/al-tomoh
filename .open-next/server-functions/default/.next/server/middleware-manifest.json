@@ -1,0 +1,36 @@
+{
+  "version": 3,
+  "middleware": {
+    "/": {
+      "files": [
+        "server/edge-runtime-webpack.js",
+        "server/src/middleware.js"
+      ],
+      "name": "src/middleware",
+      "page": "/",
+      "matchers": [
+        {
+          "regexp": "^(?:\\/(_next\\/data\\/[^/]{1,}))?\\/account(?:\\/((?:[^\\/#\\?]+?)(?:\\/(?:[^\\/#\\?]+?))*))?(\\.json|\\.rsc|\\.segments\\/.+\\.segment\\.rsc)?[\\/#\\?]?$",
+          "originalSource": "/account/:path*"
+        },
+        {
+          "regexp": "^(?:\\/(_next\\/data\\/[^/]{1,}))?\\/host-console(?:\\/((?:[^\\/#\\?]+?)(?:\\/(?:[^\\/#\\?]+?))*))?(\\.json|\\.rsc|\\.segments\\/.+\\.segment\\.rsc)?[\\/#\\?]?$",
+          "originalSource": "/host-console/:path*"
+        }
+      ],
+      "wasm": [],
+      "assets": [],
+      "env": {
+        "__NEXT_BUILD_ID": "7j0xvXmKKvA-5JOilTlJ9",
+        "NEXT_SERVER_ACTIONS_ENCRYPTION_KEY": "ggtySdbi8TjkYXruLV1uo+9q+fv65DFUmICtNp67j3w=",
+        "__NEXT_PREVIEW_MODE_ID": "db5af50dc5d0b1505375d76160904326",
+        "__NEXT_PREVIEW_MODE_SIGNING_KEY": "d94e54473b93acbd2a6cd076e069c046f8972c3e685161316bba42ad36ed4708",
+        "__NEXT_PREVIEW_MODE_ENCRYPTION_KEY": "ac4fba2da071eabde076fc290cdee039d5f192e607f6314d9b611d391d0332e0"
+      }
+    }
+  },
+  "functions": {},
+  "sortedMiddleware": [
+    "/"
+  ]
+}
