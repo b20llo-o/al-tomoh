@@ -3,6 +3,12 @@
   "name": "al-tomoh",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-01",
+    "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com",
+    "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",
+    "SUPABASE_JWKS_URL": "https://jqbeiyoorwokquxrohst.supabase.co/auth/v1/.well-known/jwks.json",
+    "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_1MSjxWdtG6oHsdu7fJdn4A_4J5sEDMD"
+  },
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
