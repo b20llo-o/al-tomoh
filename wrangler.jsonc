@@ -10,6 +10,16 @@
     "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",
     "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com"
   },
+  // Used by `wrangler preview` (Cloudflare branch Previews). Same public,
+  // browser-safe values as above; previews share the production database
+  // until the D1 staging setup replaces it.
+  "previews": {
+    "vars": {
+      "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpxYmVpeW9vcndva3F1eHJvaHN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxMTIxODUsImV4cCI6MjA5ODY4ODE4NX0.JPx_PXlY0G4uukq8_CkT0INrC8-Yw_1-ouQJfQ4fY2s",
+      "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",
+      "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com"
+    }
+  },
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
