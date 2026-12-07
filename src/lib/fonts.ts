@@ -5,6 +5,11 @@ import { Inter, Playfair_Display, Cairo, Amiri } from "next/font/google";
  * to Google, automatic preload, and `display: swap` so text paints immediately.
  * Latin display + sans and Arabic display + sans, exposed as CSS variables the
  * Tailwind theme reads.
+ *
+ * Only Cairo (the Arabic UI font, default locale) is preloaded. Preloading all
+ * four families pushed six woff2 files on every page, most of them unused
+ * above the fold, which Chrome reports as "preloaded but not used". The
+ * others still load on demand with `display: swap`.
  */
 
 export const inter = Inter({
@@ -12,6 +17,7 @@ export const inter = Inter({
   weight: ["400", "500", "600", "700"],
   variable: "--font-inter",
   display: "swap",
+  preload: false,
 });
 
 export const playfair = Playfair_Display({
@@ -19,6 +25,7 @@ export const playfair = Playfair_Display({
   weight: ["400", "500", "600", "700"],
   variable: "--font-playfair",
   display: "swap",
+  preload: false,
 });
 
 export const cairo = Cairo({
@@ -33,6 +40,7 @@ export const amiri = Amiri({
   weight: ["400", "700"],
   variable: "--font-amiri",
   display: "swap",
+  preload: false,
 });
 
 export const fontVariables = `${inter.variable} ${playfair.variable} ${cairo.variable} ${amiri.variable}`;

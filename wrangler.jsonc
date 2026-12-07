@@ -4,6 +4,7 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-01",
   "keep_names": false,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   "vars": {
     "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpxYmVpeW9vcndva3F1eHJvaHN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxMTIxODUsImV4cCI6MjA5ODY4ODE4NX0.JPx_PXlY0G4uukq8_CkT0INrC8-Yw_1-ouQJfQ4fY2s",
     "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",

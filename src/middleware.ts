@@ -37,22 +37,23 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Verifies the session JWT locally (ES256 JWKS, cached) and refreshes it
+  // when expired — no Auth-server round trip on every request.
+  const { data } = await supabase.auth.getClaims();
+  const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : null;
 
   const pathname = request.nextUrl.pathname;
 
   // ── Hidden host console ─────────────────────────────────────────────
   // Non-admins never learn this route exists: they receive a plain 404.
   if (pathname.startsWith(ADMIN_PATH)) {
-    if (!user) {
+    if (!userId) {
       return NextResponse.rewrite(new URL("/404", request.url));
     }
     const { data: profile } = await supabase
       .from("profiles")
       .select("role, is_suspended")
-      .eq("id", user.id)
+      .eq("id", userId)
       .maybeSingle();
     if (!profile || profile.role !== "admin" || profile.is_suspended) {
       return NextResponse.rewrite(new URL("/404", request.url));
@@ -61,7 +62,7 @@ export async function middleware(request: NextRequest) {
   }
 
   // ── Customer-only areas ─────────────────────────────────────────────
-  if (!user) {
+  if (!userId) {
     const redirect = new URL("/login", request.url);
     redirect.searchParams.set("next", pathname);
     return NextResponse.redirect(redirect);
