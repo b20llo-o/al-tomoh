@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Book, Category, Order, OrderItem, Profile } from "@/lib/types";
+import type { Book, Category, Profile } from "@/lib/types";
 
 interface DashboardBook {
   id: string;
@@ -10,25 +10,6 @@ interface DashboardBook {
   stock: number;
   slug: string;
   created_at: string;
-}
-
-/** Confirms the current session belongs to a non-suspended admin. */
-export async function assertAdmin(): Promise<boolean> {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return false;
-    const { data } = await supabase
-      .from("profiles")
-      .select("role, is_suspended")
-      .eq("id", user.id)
-      .maybeSingle();
-    return data?.role === "admin" && !data.is_suspended;
-  } catch {
-    return false;
-  }
 }
 
 export interface DashboardStats {
@@ -96,15 +77,6 @@ export async function getAllCategories(): Promise<Category[]> {
     .select("*")
     .order("sort_order", { ascending: true });
   return (data as Category[]) ?? [];
-}
-
-export async function getAllOrders(): Promise<(Order & { order_items: OrderItem[] })[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("orders")
-    .select("*, order_items(*)")
-    .order("created_at", { ascending: false });
-  return (data as (Order & { order_items: OrderItem[] })[]) ?? [];
 }
 
 export async function getAllCustomers(): Promise<

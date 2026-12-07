@@ -31,17 +31,6 @@ export function formatDateTime(iso: string): string {
   });
 }
 
-export function generateOrderNumber(): string {
-  const now = new Date();
-  const stamp = [
-    now.getFullYear(),
-    String(now.getMonth() + 1).padStart(2, "0"),
-    String(now.getDate()).padStart(2, "0"),
-  ].join("");
-  const random = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `AT-${stamp}-${random}`;
-}
-
 export function truncate(text: string, length: number): string {
   if (text.length <= length) return text;
   return text.slice(0, length).trimEnd() + "…";

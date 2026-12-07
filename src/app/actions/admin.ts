@@ -6,7 +6,6 @@ import { getTryPerUsd } from "@/lib/data";
 import { ADMIN_PATH } from "@/lib/defaults";
 import { slugify } from "@/lib/utils";
 import type {
-  OrderStatus,
   SiteContentKey,
   StoreSettingsKey,
 } from "@/lib/types";
@@ -248,38 +247,6 @@ export async function deleteCategory(formData: FormData): Promise<void> {
   revalidateTag("categories");
   revalidateTag("books");
   revalidatePath(`${ADMIN_PATH}/categories`);
-}
-
-// ── Orders ─────────────────────────────────────────────────────────────
-
-export async function updateOrder(
-  _prev: AdminResult | null,
-  formData: FormData
-): Promise<AdminResult> {
-  const { supabase, isAdmin } = await requireAdmin();
-  if (!isAdmin) return DENIED;
-
-  const id = String(formData.get("id") ?? "").trim();
-  if (!id) return { success: false, message: "Missing order." };
-
-  const status = String(formData.get("status") ?? "") as OrderStatus;
-  const paymentStatus = String(formData.get("payment_status") ?? "");
-  const tracking = String(formData.get("tracking_number") ?? "").trim() || null;
-
-  const { error } = await supabase
-    .from("orders")
-    .update({
-      status,
-      payment_status: paymentStatus,
-      tracking_number: tracking,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", id);
-  if (error) return { success: false, message: humanizeError(error.message) };
-
-  await logActivity("update", "order", id, { status, paymentStatus });
-  revalidatePath(`${ADMIN_PATH}/orders`);
-  return { success: true, message: "Order updated." };
 }
 
 // ── Customers ──────────────────────────────────────────────────────────
