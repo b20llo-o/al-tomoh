@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { BookGallery } from "@/components/store/book-gallery";
 import { BookActions } from "@/components/store/book-actions";
 import { BookGrid } from "@/components/store/book-grid";
@@ -59,12 +60,19 @@ export default async function BookPage({
   const shownFacts = facts.filter((f) => f.value);
   const mid = Math.ceil(shownFacts.length / 2);
 
+  // The discount seal sticks out above the cover's top corner, so leave room
+  // for it under the back link instead of letting it cover the link.
+  const backLinkClass = cn(
+    "inline-flex items-center gap-1.5 text-sm font-medium text-muted transition-colors hover:text-brand-600 dark:hover:text-brand-400",
+    (book.discount_percent ?? 0) > 0 ? "mb-12 sm:mb-14" : "mb-6"
+  );
+
   return (
     <div className="container-page py-10 sm:py-14">
       {book.category ? (
         <Link
           href={`/categories/${book.category.slug}`}
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition-colors hover:text-brand-600 dark:hover:text-brand-400"
+          className={backLinkClass}
         >
           <ChevronLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.75} />
           {categoryName(book.category, locale)}
@@ -72,7 +80,7 @@ export default async function BookPage({
       ) : (
         <Link
           href="/search"
-          className="mb-6 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition-colors hover:text-brand-600 dark:hover:text-brand-400"
+          className={backLinkClass}
         >
           <ChevronLeft className="h-4 w-4 rtl:rotate-180" strokeWidth={1.75} />
           {t("book.allBooks")}

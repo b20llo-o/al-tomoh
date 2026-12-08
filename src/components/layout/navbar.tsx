@@ -175,7 +175,7 @@ export function Navbar() {
                 )}
               </div>
             ) : (
-              <Link href="/login" className="btn-primary hidden h-9 px-4 text-xs sm:inline-flex">
+              <Link href="/login" className="btn-primary hidden h-9 shrink-0 whitespace-nowrap px-4 text-xs sm:inline-flex">
                 {t("nav.login")}
               </Link>
             )}
