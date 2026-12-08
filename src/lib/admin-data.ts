@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Book, Category, Order, OrderItem, Profile } from "@/lib/types";
+import type { Category, Profile } from "@/lib/types";
 
 interface DashboardBook {
   id: string;
@@ -10,25 +10,6 @@ interface DashboardBook {
   stock: number;
   slug: string;
   created_at: string;
-}
-
-/** Confirms the current session belongs to a non-suspended admin. */
-export async function assertAdmin(): Promise<boolean> {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user) return false;
-    const { data } = await supabase
-      .from("profiles")
-      .select("role, is_suspended")
-      .eq("id", user.id)
-      .maybeSingle();
-    return data?.role === "admin" && !data.is_suspended;
-  } catch {
-    return false;
-  }
 }
 
 export interface DashboardStats {
@@ -80,13 +61,76 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   };
 }
 
-export async function getAllBooks(): Promise<Book[]> {
+export const ADMIN_BOOKS_PAGE_SIZE = 50;
+
+export type AdminBookTab = "active" | "hidden" | "deleted";
+
+export interface AdminBookRow {
+  id: string;
+  title: string;
+  title_en: string | null;
+  author: string;
+  author_en: string | null;
+  publisher: string | null;
+  price_usd: number | null;
+  price_try: number;
+  stock: number;
+  is_visible: boolean;
+  is_deleted: boolean;
+  category: Pick<Category, "id" | "name" | "name_en"> | null;
+}
+
+export interface AdminBooksPage {
+  books: AdminBookRow[];
+  total: number;
+  page: number;
+  pages: number;
+}
+
+/**
+ * One page of the admin catalogue, filtered and searched in the database.
+ * The list used to fetch every column of every book (1.5MB+ and growing by
+ * ~1.9KB per book) on each visit, which is why each save felt slower than the
+ * last. This returns at most 50 slim rows, so its cost no longer grows.
+ */
+export async function getAdminBooks({
+  tab = "active",
+  q = "",
+  page = 1,
+}: {
+  tab?: AdminBookTab;
+  q?: string;
+  page?: number;
+}): Promise<AdminBooksPage> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const from = (Math.max(1, page) - 1) * ADMIN_BOOKS_PAGE_SIZE;
+  let query = supabase
     .from("books")
-    .select("*, category:categories(*)")
-    .order("created_at", { ascending: false });
-  return (data as Book[]) ?? [];
+    .select(
+      "id, title, title_en, author, author_en, publisher, price_usd, price_try, stock, is_visible, is_deleted, category:categories(id, name, name_en)",
+      { count: "exact" }
+    )
+    .order("created_at", { ascending: false })
+    .range(from, from + ADMIN_BOOKS_PAGE_SIZE - 1);
+
+  if (tab === "deleted") query = query.eq("is_deleted", true);
+  else query = query.eq("is_deleted", false).eq("is_visible", tab === "active");
+
+  const term = q.trim().replace(/[%_,()*\\]/g, " ").trim();
+  if (term) {
+    query = query.or(
+      `title.ilike.%${term}%,title_en.ilike.%${term}%,author.ilike.%${term}%,author_en.ilike.%${term}%,publisher.ilike.%${term}%`
+    );
+  }
+
+  const { data, count } = await query;
+  const total = count ?? 0;
+  return {
+    books: (data as unknown as AdminBookRow[]) ?? [],
+    total,
+    page: Math.max(1, page),
+    pages: Math.max(1, Math.ceil(total / ADMIN_BOOKS_PAGE_SIZE)),
+  };
 }
 
 export async function getAllCategories(): Promise<Category[]> {
@@ -96,15 +140,6 @@ export async function getAllCategories(): Promise<Category[]> {
     .select("*")
     .order("sort_order", { ascending: true });
   return (data as Category[]) ?? [];
-}
-
-export async function getAllOrders(): Promise<(Order & { order_items: OrderItem[] })[]> {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("orders")
-    .select("*, order_items(*)")
-    .order("created_at", { ascending: false });
-  return (data as (Order & { order_items: OrderItem[] })[]) ?? [];
 }
 
 export async function getAllCustomers(): Promise<

@@ -1,13 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
 import { ImagePlus, Loader2, Upload, X } from "lucide-react";
 import { saveBook, type AdminResult } from "@/app/actions/admin";
-import { uploadBookCover } from "@/app/actions/upload";
 import { useLocale } from "@/components/providers/locale-provider";
 import { BookCover } from "@/components/store/book-cover";
-import { compressImage } from "@/lib/compress-image";
+import { uploadCovers } from "@/lib/upload-covers";
 import type { Book, Category } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -18,12 +16,12 @@ export function BookForm({
   categories: Category[];
   book?: Book;
 }) {
-  const router = useRouter();
   const { t } = useLocale();
   const [coverUrl, setCoverUrl] = useState(book?.cover_url ?? "");
   const [gallery, setGallery] = useState<string[]>(book?.gallery ?? []);
   const [uploading, setUploading] = useState(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [title, setTitle] = useState(book?.title ?? "");
   const [selectedCategories, setSelectedCategories] = useState<string[]>(() => {
@@ -32,54 +30,41 @@ export function BookForm({
     return Array.from(ids);
   });
 
+  // On success the action redirects to the list on the server, in the same
+  // response — no client-side push + refresh round trips.
   const [state, formAction, pending] = useActionState<AdminResult | null, FormData>(
-    async (prev, formData) => {
-      const result = await saveBook(prev, formData);
-      if (result.success) {
-        router.push("/host-console/books");
-        router.refresh();
-      }
-      return result;
-    },
+    saveBook,
     null
   );
+  const busy = uploading || galleryUploading;
+
+  async function runUpload(files: File[], onDone: (urls: string[]) => void) {
+    setUploadError(null);
+    setProgress({ done: 0, total: files.length });
+    const { urls, errors } = await uploadCovers(files, (done, total) =>
+      setProgress({ done, total })
+    );
+    if (urls.length > 0) onDone(urls);
+    if (errors.length > 0) setUploadError(errors.join(" · "));
+    setProgress(null);
+  }
 
   async function handleUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = ""; // allow re-picking the same file
     if (!file) return;
     setUploading(true);
-    setUploadError(null);
-    const fd = new FormData();
-    fd.append("file", await compressImage(file));
-    const result = await uploadBookCover(fd);
-    if (result.success && result.url) {
-      setCoverUrl(result.url);
-    } else {
-      setUploadError(result.message ?? "Upload failed.");
-    }
+    await runUpload([file], ([url]) => setCoverUrl(url));
     setUploading(false);
-    e.target.value = ""; // allow re-picking the same file
   }
 
   async function handleGalleryUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
     if (files.length === 0) return;
     setGalleryUploading(true);
-    setUploadError(null);
-    const uploaded: string[] = [];
-    for (const file of files) {
-      const fd = new FormData();
-      fd.append("file", await compressImage(file));
-      const result = await uploadBookCover(fd);
-      if (result.success && result.url) {
-        uploaded.push(result.url);
-      } else {
-        setUploadError(result.message ?? "Upload failed.");
-      }
-    }
-    if (uploaded.length > 0) setGallery((g) => [...g, ...uploaded]);
+    await runUpload(files, (urls) => setGallery((g) => [...g, ...urls]));
     setGalleryUploading(false);
-    e.target.value = "";
   }
 
   return (
@@ -260,7 +245,7 @@ export function BookForm({
             ) : (
               <Upload className="h-4 w-4" strokeWidth={1.75} />
             )}
-            {uploading ? t("adm.uploading") : t("adm.uploadCover")}
+            {uploading && progress ? t("adm.uploadProgress", progress) : uploading ? t("adm.uploading") : t("adm.uploadCover")}
           </label>
           <input
             id="cover-file"
@@ -279,6 +264,14 @@ export function BookForm({
             >
               {t("adm.removeImage")}
             </button>
+          )}
+          {progress && (
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-navy-900/10 dark:bg-parchment-100/10" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
+              <div
+                className="h-full bg-brand-500 transition-[width] duration-300"
+                style={{ width: `${Math.round(((progress.done + 0.15) / progress.total) * 100)}%` }}
+              />
+            </div>
           )}
           {uploadError && (
             <p
@@ -321,7 +314,7 @@ export function BookForm({
               ) : (
                 <Upload className="h-4 w-4" strokeWidth={1.75} />
               )}
-              {galleryUploading ? t("adm.uploading") : t("adm.addImages")}
+              {galleryUploading && progress ? t("adm.uploadProgress", progress) : galleryUploading ? t("adm.uploading") : t("adm.addImages")}
             </label>
             <input
               id="gallery-files"
@@ -349,7 +342,7 @@ export function BookForm({
         </section>
 
         <div className="card-surface p-6">
-          <button type="submit" disabled={pending} className="btn-primary w-full">
+          <button type="submit" disabled={pending || busy} className="btn-primary w-full">
             {pending ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
@@ -362,6 +355,9 @@ export function BookForm({
               </>
             )}
           </button>
+          {busy && !pending && (
+            <p className="mt-3 text-xs text-muted">{t("adm.uploadWait")}</p>
+          )}
           {state && !state.success && (
             <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
               {state.message}

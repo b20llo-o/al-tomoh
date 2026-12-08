@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "@/lib/auth-context";
 
 export const dynamic = "force-dynamic";
 
@@ -15,24 +15,11 @@ export default async function HostConsoleLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) notFound();
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name, role, is_suspended")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (!profile || profile.role !== "admin" || profile.is_suspended) {
-    notFound();
-  }
+  const { isAdmin, profile, email } = await getAuthContext();
+  if (!isAdmin || !profile) notFound();
 
   return (
-    <AdminShell adminName={profile.full_name ?? user.email ?? "Administrator"}>
+    <AdminShell adminName={profile.full_name || email || "Administrator"}>
       {children}
     </AdminShell>
   );

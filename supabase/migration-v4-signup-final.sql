@@ -74,14 +74,6 @@ on conflict (id) do nothing;
 --       - "Database error saving new user"   → re-run this file / check it ran
 --       - "Error sending confirmation email"  → fix SMTP (below)
 --
---   SMTP fix (Resend), Authentication → SMTP Settings → Enable Custom SMTP:
---       Host:         smtp.resend.com
---       Port:         465
---       Username:     resend
---       Password:     your full Resend API key (re_...)
---       Sender email: onboarding@resend.dev   (or an address on a verified domain)
---       Sender name:  مكتبة الطموح
---   A wrong port, a truncated key, or an unverified sender all produce
---   "500 + no email". If in doubt, turn Custom SMTP OFF to fall back to the
---   built-in sender (works, but is rate limited to a few emails per hour).
+--   SMTP: configure a working provider (or disable Custom SMTP to use the
+--   built-in, rate-limited sender) under Authentication → SMTP Settings.
 -- ============================================================================

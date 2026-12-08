@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import {
   Eye,
   EyeOff,
@@ -15,28 +16,54 @@ import { useLocale } from "@/components/providers/locale-provider";
 import { bookAuthor, bookTitle, categoryName } from "@/lib/localize";
 import { formatPrice } from "@/lib/currency";
 import { ADMIN_PATH } from "@/lib/defaults";
-import type { Book } from "@/lib/types";
+import type { AdminBookRow, AdminBookTab } from "@/lib/admin-data";
 import { cn } from "@/lib/utils";
 
-export function BooksTable({ books }: { books: Book[] }) {
+export function BooksTable({
+  books,
+  total,
+  page,
+  pages,
+  tab,
+  q,
+}: {
+  books: AdminBookRow[];
+  total: number;
+  page: number;
+  pages: number;
+  tab: AdminBookTab;
+  q: string;
+}) {
   const { t, locale } = useLocale();
-  const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<"active" | "hidden" | "deleted">("active");
+  const router = useRouter();
+  const pathname = usePathname();
+  const [query, setQuery] = useState(q);
+  const [pending, startTransition] = useTransition();
 
-  const filtered = books.filter((book) => {
-    if (filter === "deleted" && !book.is_deleted) return false;
-    if (filter === "active" && (book.is_deleted || !book.is_visible)) return false;
-    if (filter === "hidden" && (book.is_deleted || book.is_visible)) return false;
-    if (query) {
-      const q = query.toLowerCase();
-      return (
-        book.title.toLowerCase().includes(q) ||
-        book.author.toLowerCase().includes(q) ||
-        (book.publisher ?? "").toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+  function hrefFor(next: { tab?: AdminBookTab; q?: string; page?: number }) {
+    const params = new URLSearchParams();
+    const nTab = next.tab ?? tab;
+    const nQ = next.q ?? q;
+    const nPage = next.page ?? 1;
+    if (nTab !== "active") params.set("tab", nTab);
+    if (nQ) params.set("q", nQ);
+    if (nPage > 1) params.set("page", String(nPage));
+    const qs = params.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+  }
+
+  // Search runs in the database; debounce typing before updating the URL.
+  useEffect(() => {
+    if (query === q) return;
+    const timer = setTimeout(() => {
+      startTransition(() => router.replace(hrefFor({ q: query.trim() })));
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query]);
+
+  const filtered = books;
+  const filter = tab;
 
   const tabs = [
     { key: "active" as const, label: t("adm.active") },
@@ -49,10 +76,9 @@ export function BooksTable({ books }: { books: Book[] }) {
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex rounded-xl border border-navy-900/10 p-1 dark:border-parchment-100/15">
           {tabs.map((tab) => (
-            <button
+            <Link
               key={tab.key}
-              type="button"
-              onClick={() => setFilter(tab.key)}
+              href={hrefFor({ tab: tab.key, q: "" })}
               className={cn(
                 "rounded-lg px-4 py-1.5 text-sm font-medium transition-colors",
                 filter === tab.key
@@ -61,7 +87,7 @@ export function BooksTable({ books }: { books: Book[] }) {
               )}
             >
               {tab.label}
-            </button>
+            </Link>
           ))}
         </div>
         <div className="relative">
@@ -75,7 +101,7 @@ export function BooksTable({ books }: { books: Book[] }) {
         </div>
       </div>
 
-      <div className="card-surface overflow-hidden">
+      <div className={cn("card-surface overflow-hidden transition-opacity", pending && "opacity-60")}>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-sm">
             <thead>
@@ -205,6 +231,22 @@ export function BooksTable({ books }: { books: Book[] }) {
           </table>
         </div>
       </div>
+
+      <nav className="mt-4 flex items-center justify-between gap-3 text-sm text-muted">
+        <span>{t("adm.pageOf", { page, pages, total })}</span>
+        <div className="flex gap-2">
+          {page > 1 ? (
+            <Link href={hrefFor({ page: page - 1 })} className="btn-outline px-3 py-1.5">
+              {t("adm.prevPage")}
+            </Link>
+          ) : null}
+          {page < pages ? (
+            <Link href={hrefFor({ page: page + 1 })} className="btn-outline px-3 py-1.5">
+              {t("adm.nextPage")}
+            </Link>
+          ) : null}
+        </div>
+      </nav>
     </div>
   );
 }

@@ -27,13 +27,3 @@ export function Price({
   );
 }
 
-export function TryAmount({
-  amountTry,
-  className,
-}: {
-  amountTry: number;
-  className?: string;
-}) {
-  const { formatTry } = useCurrency();
-  return <span className={className}>{formatTry(amountTry)}</span>;
-}

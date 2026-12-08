@@ -27,3 +27,12 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
+
+# all env files (secrets) and local Worker vars
+.env*
+!.env.example
+.dev.vars*
+
+# OpenNext / Wrangler build output
+/.open-next/
+/.wrangler/
