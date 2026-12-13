@@ -1,22 +1,12 @@
 import "server-only";
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { getEnv } from "./env";
 
 /*
  * Thin helpers over the D1 binding. Every query uses bound parameters
  * (never string concatenation), so user input can't change a statement.
  */
 
-let envOverride: Partial<CloudflareEnv> | null = null;
-
-/** Tests swap in an in-memory database and fake bindings. */
-export function __setEnvForTests(env: Partial<CloudflareEnv> | null) {
-  envOverride = env;
-}
-
-export function getEnv(): CloudflareEnv {
-  if (envOverride) return envOverride as CloudflareEnv;
-  return getCloudflareContext().env;
-}
+export { __setEnvForTests, getEnv } from "./env";
 
 export function getDB(): D1Database {
   return getEnv().DB;
