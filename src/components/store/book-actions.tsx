@@ -1,43 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Check, Heart, Minus, Plus, ShoppingBag } from "lucide-react";
 import { useCart } from "@/components/providers/cart-provider";
 import { useLocale } from "@/components/providers/locale-provider";
-import { createClient } from "@/lib/supabase/client";
+import { toggleWishlist } from "@/app/actions/account";
 import type { Book } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function BookActions({ book }: { book: Book }) {
+export function BookActions({ book, initialWishlisted = false }: { book: Book; initialWishlisted?: boolean }) {
   const router = useRouter();
   const { addItem } = useCart();
   const { t } = useLocale();
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
-  const [wishlisted, setWishlisted] = useState(false);
+  const [wishlisted, setWishlisted] = useState(initialWishlisted);
   const [wishlistBusy, setWishlistBusy] = useState(false);
 
   const inStock = book.stock > 0;
-
-  // Resolve wishlist state client-side so the page itself renders instantly.
-  useEffect(() => {
-    let cancelled = false;
-    const supabase = createClient();
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (!session?.user || cancelled) return;
-      const { data } = await supabase
-        .from("wishlists")
-        .select("id")
-        .eq("user_id", session.user.id)
-        .eq("book_id", book.id)
-        .maybeSingle();
-      if (!cancelled) setWishlisted(Boolean(data));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [book.id]);
 
   function handleAdd() {
     addItem(book.id, quantity);
@@ -45,29 +26,15 @@ export function BookActions({ book }: { book: Book }) {
     window.setTimeout(() => setAdded(false), 1800);
   }
 
-  async function toggleWishlist() {
+  async function handleWishlist() {
     setWishlistBusy(true);
     try {
-      const supabase = createClient();
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) {
+      const result = await toggleWishlist(book.id, !wishlisted);
+      if (!result.ok) {
         router.push(`/login?next=/books/${book.slug}`);
         return;
       }
-      if (wishlisted) {
-        await supabase
-          .from("wishlists")
-          .delete()
-          .eq("user_id", user.id)
-          .eq("book_id", book.id);
-        setWishlisted(false);
-      } else {
-        await supabase.from("wishlists").insert({ user_id: user.id, book_id: book.id });
-        setWishlisted(true);
-      }
+      setWishlisted(result.wishlisted);
     } finally {
       setWishlistBusy(false);
     }
@@ -118,7 +85,7 @@ export function BookActions({ book }: { book: Book }) {
 
       <button
         type="button"
-        onClick={toggleWishlist}
+        onClick={handleWishlist}
         disabled={wishlistBusy}
         aria-pressed={wishlisted}
         aria-label={wishlisted ? t("book.removeWishlist") : t("book.addWishlist")}

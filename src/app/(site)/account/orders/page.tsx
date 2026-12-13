@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getMyOrders } from "@/lib/account-data";
 import { EmptyState } from "@/components/store/empty-state";
 import {
   OrderStatusBadge,
@@ -9,24 +9,11 @@ import {
 import { formatPrice } from "@/lib/currency";
 import { formatDate } from "@/lib/utils";
 import { getLocaleT } from "@/lib/locale-server";
-import type { Order, OrderItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function OrdersPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { t } = await getLocaleT();
-
-  const { data } = await supabase
-    .from("orders")
-    .select("*, order_items(id, quantity)")
-    .eq("user_id", user!.id)
-    .order("created_at", { ascending: false });
-
-  const orders = (data as (Order & { order_items: OrderItem[] })[]) ?? [];
+  const [{ t }, orders] = await Promise.all([getLocaleT(), getMyOrders()]);
 
   if (orders.length === 0) {
     return (

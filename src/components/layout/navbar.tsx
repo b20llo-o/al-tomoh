@@ -19,10 +19,10 @@ import { LanguageSwitcher } from "./language-switcher";
 import { ThemeToggle } from "./theme-toggle";
 import { useCart } from "@/components/providers/cart-provider";
 import { useLocale } from "@/components/providers/locale-provider";
-import { createClient } from "@/lib/supabase/client";
+import { signOut as serverSignOut } from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 
-export function Navbar() {
+export function Navbar({ userEmail: initialEmail }: { userEmail: string | null }) {
   const pathname = usePathname();
   const router = useRouter();
   const { count } = useCart();
@@ -30,7 +30,7 @@ export function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [userEmail, setUserEmail] = useState<string | null>(null);
+  const [userEmail, setUserEmail] = useState<string | null>(initialEmail);
 
   const NAV_LINKS = [
     { href: "/", label: t("nav.home") },
@@ -41,19 +41,8 @@ export function Navbar() {
     { href: "/contact", label: t("nav.contact") },
   ];
 
-  // Resolve the session locally (no server round-trip on navigation).
-  useEffect(() => {
-    const supabase = createClient();
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setUserEmail(session?.user?.email ?? null);
-    });
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUserEmail(session?.user?.email ?? null);
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+  // The server layout passes the session; follow it after sign-in/out refreshes.
+  useEffect(() => setUserEmail(initialEmail), [initialEmail]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -67,8 +56,7 @@ export function Navbar() {
   }
 
   async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await serverSignOut();
     setUserEmail(null);
     router.push("/");
     router.refresh();

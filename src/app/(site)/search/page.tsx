@@ -1,8 +1,9 @@
 import { BookGrid } from "@/components/store/book-grid";
 import { SearchFilters } from "@/components/store/search-filters";
-import { createStaticClient } from "@/lib/supabase/static";
+import { unstable_cache } from "next/cache";
+import { all, likeContains } from "@/lib/db/client";
+import { BOOK_FROM, BOOK_LIST_COLUMNS, toBook } from "@/lib/db/rows";
 import {
-  BOOK_SELECT,
   getActiveCategories,
   getBookLanguages,
   getTryPerUsd,
@@ -22,68 +23,95 @@ interface SearchParams {
   sort?: string;
 }
 
-async function searchBooks(params: SearchParams, sypPerUsd: number): Promise<Book[]> {
-  try {
-    const supabase = createStaticClient();
-    let query = supabase
-      .from("books")
-      .select(BOOK_SELECT)
-      .eq("is_visible", true)
-      .eq("is_deleted", false);
+/**
+ * Catalogue search. Results are cached per filter combination for a few
+ * minutes (admin edits revalidate the "books" tag), so repeated searches
+ * don't re-scan the catalogue in D1.
+ */
+const cachedSearch = unstable_cache(
+  async (paramsJson: string, sypPerUsd: number): Promise<Book[]> => {
+    const params = JSON.parse(paramsJson) as SearchParams;
+    try {
+      const where = ["b.is_visible = 1", "b.is_deleted = 0"];
+      const binds: (string | number)[] = [];
 
-    const q = params.q?.trim();
-    if (q) {
-      const escaped = q.replace(/[%_,()]/g, " ").trim();
-      if (escaped) {
-        query = query.or(
-          `title.ilike.%${escaped}%,author.ilike.%${escaped}%,publisher.ilike.%${escaped}%`
+      const q = params.q?.trim().slice(0, 100);
+      if (q) {
+        binds.push(likeContains(q));
+        const n = binds.length;
+        where.push(
+          `(b.title LIKE ?${n} ESCAPE '\\' OR b.title_en LIKE ?${n} ESCAPE '\\'
+            OR b.author LIKE ?${n} ESCAPE '\\' OR b.author_en LIKE ?${n} ESCAPE '\\'
+            OR b.publisher LIKE ?${n} ESCAPE '\\')`
         );
       }
-    }
-    if (params.category) {
-      query = query.or(
-        `category_id.eq.${params.category},category_ids.cs.{${params.category}}`
+      if (params.category) {
+        binds.push(params.category);
+        where.push(`b.id IN (SELECT book_id FROM book_categories WHERE category_id = ?${binds.length})`);
+      }
+      if (params.language) {
+        binds.push(params.language);
+        where.push(`b.language = ?${binds.length} COLLATE NOCASE`);
+      }
+      if (params.availability === "in-stock") where.push("b.stock > 0");
+
+      // The range is entered in Syrian Pounds but books are priced in USD, so
+      // convert the bounds with the current rate and filter on the USD column.
+      const rate = sypPerUsd > 0 ? sypPerUsd : 1;
+      const min = Number(params.min);
+      const max = Number(params.max);
+      if (Number.isFinite(min) && min > 0) {
+        binds.push(min / rate);
+        where.push(`b.price_usd >= ?${binds.length}`);
+      }
+      if (Number.isFinite(max) && max > 0) {
+        binds.push(max / rate);
+        where.push(`b.price_usd <= ?${binds.length}`);
+      }
+
+      const order =
+        params.sort === "price-asc"
+          ? "b.price_usd IS NULL, b.price_usd ASC"
+          : params.sort === "price-desc"
+            ? "b.price_usd IS NULL, b.price_usd DESC"
+            : params.sort === "title"
+              ? "b.title ASC"
+              : params.sort === "bestselling"
+                ? "b.is_bestseller DESC, b.created_at DESC"
+                : "b.created_at DESC";
+
+      const rows = await all(
+        `SELECT ${BOOK_LIST_COLUMNS} FROM ${BOOK_FROM}
+          WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT 1000`,
+        ...binds
       );
+      return rows.map(toBook);
+    } catch (err) {
+      console.error("search failed", err);
+      return [];
     }
-    if (params.language) query = query.ilike("language", params.language);
-    if (params.availability === "in-stock") query = query.gt("stock", 0);
+  },
+  ["search-books"],
+  { revalidate: 300, tags: ["books"] }
+);
 
-    // The range is entered in Syrian Pounds but books are priced in USD, so
-    // convert the bounds with the current rate and filter on the USD column —
-    // that stays correct no matter how often the exchange rate changes.
-    const rate = sypPerUsd > 0 ? sypPerUsd : 1;
-    const min = Number(params.min);
-    const max = Number(params.max);
-    if (Number.isFinite(min) && min > 0) query = query.gte("price_usd", min / rate);
-    if (Number.isFinite(max) && max > 0) query = query.lte("price_usd", max / rate);
-
-    switch (params.sort) {
-      case "price-asc":
-        query = query.order("price_usd", { ascending: true, nullsFirst: false });
-        break;
-      case "price-desc":
-        query = query.order("price_usd", { ascending: false, nullsFirst: false });
-        break;
-      case "title":
-        query = query.order("title", { ascending: true });
-        break;
-      case "bestselling":
-        query = query
-          .order("is_bestseller", { ascending: false })
-          .order("created_at", { ascending: false });
-        break;
-      default:
-        query = query.order("created_at", { ascending: false });
-    }
-
-    // Show the whole catalogue on the "all books" page. 1000 is Supabase's
-    // default row cap and is far more than this store will ever hold.
-    const { data, error } = await query.limit(1000);
-    if (error) return [];
-    return (data ?? []) as Book[];
-  } catch {
-    return [];
-  }
+function searchBooks(params: SearchParams, sypPerUsd: number): Promise<Book[]> {
+  // Only the known filters form the cache key (ignore stray query params);
+  // a repeated parameter (?q=a&q=b) arrives as an array — use the first.
+  const one = (v: unknown) => {
+    const s = Array.isArray(v) ? v[0] : v;
+    return typeof s === "string" && s.trim() ? s.trim().slice(0, 100) : undefined;
+  };
+  const key: SearchParams = {
+    q: one(params.q),
+    category: one(params.category),
+    min: one(params.min),
+    max: one(params.max),
+    language: one(params.language),
+    availability: one(params.availability),
+    sort: one(params.sort),
+  };
+  return cachedSearch(JSON.stringify(key), sypPerUsd);
 }
 
 export default async function SearchPage({

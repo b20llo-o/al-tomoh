@@ -8,7 +8,7 @@ import { useCurrency } from "@/components/providers/currency-provider";
 import { useLocale } from "@/components/providers/locale-provider";
 import { BookCover } from "@/components/store/book-cover";
 import { EmptyState } from "@/components/store/empty-state";
-import { fetchCartBooks } from "@/lib/cart-books";
+import { getCartBooks } from "@/app/actions/public";
 import { formatPrice } from "@/lib/currency";
 import { bookAuthor, bookTitle } from "@/lib/localize";
 import { orderCartMessage, waLink } from "@/lib/whatsapp";
@@ -27,7 +27,7 @@ export function CartView({ whatsapp }: { whatsapp: string }) {
     if (!isReady) return;
     let cancelled = false;
     setLoading(true);
-    fetchCartBooks(bookIds).then((data) => {
+    getCartBooks(bookIds).then((data) => {
       if (!cancelled) {
         setBooks(data);
         setLoading(false);

@@ -1,74 +1,29 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { ADMIN_PATH } from "@/lib/defaults";
-
-type CookieToSet = { name: string; value: string; options?: CookieOptions };
+import { SESSION_COOKIE } from "@/lib/auth/session-cookie";
 
 /**
- * This middleware runs ONLY on protected paths (see the matcher below).
- * Public storefront navigation never pays the Supabase auth round-trip,
- * which keeps page-to-page transitions fast.
+ * Runs ONLY on protected paths (see the matcher) and only checks that a
+ * session cookie is present — no database call. The real checks happen on
+ * the server: the account/admin layouts verify the session in D1, and every
+ * Server Action and data function re-checks the user or admin itself.
  */
-export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !supabaseKey) {
-    // Supabase not configured — the hidden console must never be reachable.
-    if (request.nextUrl.pathname.startsWith(ADMIN_PATH)) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    return response;
-  }
-
-  const supabase = createServerClient(supabaseUrl, supabaseKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet: CookieToSet[]) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
-
-  // Verifies the session JWT locally (ES256 JWKS, cached) and refreshes it
-  // when expired — no Auth-server round trip on every request.
-  const { data } = await supabase.auth.getClaims();
-  const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : null;
-
+export function middleware(request: NextRequest) {
+  const hasSession = Boolean(request.cookies.get(SESSION_COOKIE)?.value);
   const pathname = request.nextUrl.pathname;
 
-  // ── Hidden host console ─────────────────────────────────────────────
-  // Non-admins never learn this route exists: they receive a plain 404.
+  // Hidden host console: visitors without a session never learn it exists.
   if (pathname.startsWith(ADMIN_PATH)) {
-    if (!userId) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, is_suspended")
-      .eq("id", userId)
-      .maybeSingle();
-    if (!profile || profile.role !== "admin" || profile.is_suspended) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    return response;
+    return hasSession ? NextResponse.next() : NextResponse.rewrite(new URL("/404", request.url));
   }
 
-  // ── Customer-only areas ─────────────────────────────────────────────
-  if (!userId) {
+  // Customer-only areas.
+  if (!hasSession) {
     const redirect = new URL("/login", request.url);
     redirect.searchParams.set("next", pathname);
     return NextResponse.redirect(redirect);
   }
-
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

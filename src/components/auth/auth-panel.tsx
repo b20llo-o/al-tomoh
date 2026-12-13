@@ -4,7 +4,14 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { KeyRound, LogIn, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
-import { createClient } from "@/lib/supabase/client";
+import {
+  requestPasswordReset,
+  resendVerificationCode,
+  signIn,
+  signUp,
+  verifyEmail,
+  type AuthResult,
+} from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 
 type Mode = "login" | "register" | "recover" | "confirm";
@@ -30,26 +37,6 @@ export function AuthPanel() {
     { mode: "register", label: t("auth.createAccount") },
   ];
 
-  function friendlyError(message: string): string {
-    if (/invalid login credentials/i.test(message)) return t("auth.badCredentials");
-    if (/already registered|already exists|user_already_exists/i.test(message))
-      return t("auth.alreadyRegistered");
-    // A wrong / expired confirmation code.
-    if (/otp|token has expired|invalid.*token|expired|code/i.test(message))
-      return t("auth.badCode");
-    if (/rate limit|too many requests|429/i.test(message)) return t("auth.rateLimited");
-    // Supabase can surface a raw, unhelpful body (e.g. "{}") when the Auth
-    // server itself fails before producing a real error. Never show that noise.
-    const looksUnhelpful = !message || !/[a-zA-Z؀-ۿ]{3,}/.test(message);
-    if (looksUnhelpful) return t("common.error");
-    return message;
-  }
-
-  /** True for the empty/opaque 500 body Supabase returns on an email-send hiccup. */
-  function isOpaque(message: string): boolean {
-    return !message || !/[a-zA-Z؀-ۿ]{3,}/.test(message);
-  }
-
   function resetMessages() {
     setError(null);
     setNotice(null);
@@ -60,69 +47,51 @@ export function AuthPanel() {
     router.refresh();
   }
 
+  /** Shows a failed result; returns true when the caller should stop. */
+  function handleFailure(result: AuthResult): boolean {
+    if (result.ok) return false;
+    if (result.needsVerification) {
+      setMode("confirm");
+      setCode("");
+    }
+    if (result.error === "auth.needVerification") setNotice(t(result.error));
+    else setError(t(result.error));
+    return true;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     resetMessages();
-    const supabase = createClient();
-
     try {
       if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) {
-          setError(friendlyError(error.message));
-          return;
-        }
-        if (!rememberMe) {
-          window.addEventListener("beforeunload", () => {
-            void supabase.auth.signOut();
-          });
-        }
+        const result = await signIn({ email, password, remember: rememberMe });
+        if (handleFailure(result)) return;
         goLoggedIn();
       } else if (mode === "register") {
-        const { data, error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: { data: { full_name: fullName } },
-        });
-        // Email confirmation OFF → we get a live session, sign in immediately.
-        if (data?.session) {
-          goLoggedIn();
-          return;
-        }
-        if (error) {
-          // "Already registered" / rate limit → surface as-is and stay.
-          if (!isOpaque(error.message)) {
-            setError(friendlyError(error.message));
-            return;
-          }
-          // Opaque 500: the account + code email are usually still created, so
-          // move on to code entry rather than dead-ending the user.
-        }
-        // Email confirmation ON → ask for the 6-digit code.
+        const result = await signUp({ fullName, email, password });
+        if (handleFailure(result)) return;
+        // The account activates with the 6-digit code sent by e-mail.
         setMode("confirm");
+        setCode("");
         setNotice(t("auth.checkSpam"));
       } else if (mode === "confirm") {
-        const { data, error } = await supabase.auth.verifyOtp({
-          email,
-          token: code.trim(),
-          type: "signup",
-        });
-        if (error || !data?.session) {
-          setError(friendlyError(error?.message ?? "otp"));
+        const result = await verifyEmail({ email, code: code.trim() });
+        if (!result.ok) {
+          setError(t(result.error));
           return;
         }
         goLoggedIn();
       } else {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
-        });
-        if (error) {
-          setError(friendlyError(error.message));
+        const result = await requestPasswordReset({ email });
+        if (!result.ok) {
+          setError(t(result.error));
           return;
         }
         setNotice(t("auth.recoverSent"));
       }
+    } catch {
+      setError(t("common.error"));
     } finally {
       setBusy(false);
     }
@@ -132,13 +101,14 @@ export function AuthPanel() {
     setBusy(true);
     resetMessages();
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.resend({ type: "signup", email });
-      if (error) {
-        setError(friendlyError(error.message));
+      const result = await resendVerificationCode({ email });
+      if (!result.ok) {
+        setError(t(result.error));
         return;
       }
       setNotice(t("auth.codeResent"));
+    } catch {
+      setError(t("common.error"));
     } finally {
       setBusy(false);
     }
@@ -171,10 +141,9 @@ export function AuthPanel() {
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]*"
-              // Supabase's OTP length can be 6–10 digits; accept the full code.
-              maxLength={10}
+              maxLength={6}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 10))}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
               required
               className="input-field force-ltr text-center text-lg tracking-[0.4em]"
               placeholder="------"

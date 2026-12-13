@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
  * NEXT_PUBLIC_* values are compiled into the browser bundle at build time, so
  * every build must see them — including Cloudflare's automatic branch Preview
  * builds, which do not get the dashboard's build variables. These values are
- * public (URL, anon key, site URL) and already live in wrangler.jsonc, so read
+ * public (e.g. the site URL) and already live in wrangler.jsonc, so read
  * them from there. A value set in the build environment still wins.
  */
 function publicVarsFromWrangler() {
@@ -45,27 +45,17 @@ const nextConfig = {
     // Tree-shake large icon/util barrels so dev compiles and prod bundles stay small.
     optimizePackageImports: ["lucide-react"],
     serverActions: {
-      // Cover uploads travel through a Server Action, whose request body is
-      // capped at 1 MB by default — enough to reject an ordinary phone photo
-      // before it ever reaches Supabase. Images are compressed in the browser
-      // first; this is the safety net for anything that slips through.
-      bodySizeLimit: "10mb",
+      // Images no longer travel through Server Actions (they go to
+      // /api/admin/upload); this only leaves room for long book descriptions.
+      bodySizeLimit: "2mb",
     },
   },
   images: {
     // Covers are resized and compressed in the browser before upload (see
-    // src/lib/compress-image.ts), so they are already small and web-ready.
-    // Serving them straight from Supabase's CDN skips Vercel's Image
-    // Optimization entirely — so there is no per-image transformation quota to
-    // run out of, which is what stopped newly uploaded covers from appearing.
+    // src/lib/compress-image.ts) and served straight from R2 behind
+    // Cloudflare's CDN (images.al-tomoh.com), so no image optimizer is needed.
     unoptimized: true,
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "**.supabase.co",
-        pathname: "/storage/v1/object/public/**",
-      },
-    ],
+    remotePatterns: [{ protocol: "https", hostname: "images.al-tomoh.com" }],
   },
 };
 

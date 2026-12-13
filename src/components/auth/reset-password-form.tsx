@@ -4,9 +4,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
-import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
+import { changePassword, resetPassword } from "@/app/actions/auth";
 
-export function ResetPasswordForm() {
+export function ResetPasswordForm({ token, signedIn }: { token: string | null; signedIn: boolean }) {
   const router = useRouter();
   const { t } = useLocale();
   const [password, setPassword] = useState("");
@@ -28,10 +29,11 @@ export function ResetPasswordForm() {
     }
     setBusy(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) {
-        setError(error.message);
+      const result = token
+        ? await resetPassword({ token, password })
+        : await changePassword({ password });
+      if (!result.ok) {
+        setError(t(result.error));
         return;
       }
       setDone(true);
@@ -39,6 +41,8 @@ export function ResetPasswordForm() {
         router.push("/account");
         router.refresh();
       }, 1600);
+    } catch {
+      setError(t("common.error"));
     } finally {
       setBusy(false);
     }
@@ -51,7 +55,16 @@ export function ResetPasswordForm() {
       </h1>
       <p className="mb-6 text-sm text-muted">{t("auth.resetDesc")}</p>
 
-      {done ? (
+      {!token && !signedIn ? (
+        <div className="space-y-4">
+          <p role="alert" className="rounded-xl bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+            {t("auth.resetLinkInvalid")}
+          </p>
+          <Link href="/login" className="btn-primary w-full py-3">
+            {t("auth.backToSignIn")}
+          </Link>
+        </div>
+      ) : done ? (
         <p className="flex items-center gap-2 rounded-xl bg-brand-500/10 px-4 py-3 text-sm text-brand-700 dark:text-brand-400">
           <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
           {t("auth.passwordUpdated")}
