@@ -3,7 +3,8 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { getAuthContext, type AuthContext } from "@/lib/auth-context";
+import { getAuthContext, type AuthContext } from "@/lib/auth/guards";
+import { all, batch, isUniqueViolation, newId, nowIso, run, stmt } from "@/lib/db/client";
 import { createTimer } from "@/lib/timing";
 import { getTryPerUsd } from "@/lib/data";
 import { ADMIN_PATH } from "@/lib/defaults";
@@ -18,10 +19,9 @@ export interface AdminResult {
   message: string;
 }
 
-/** Verifies the caller is a non-suspended admin. Every mutation goes through this. */
-async function requireAdmin() {
-  const ctx = await getAuthContext();
-  return { ...ctx, user: ctx.userId ? { id: ctx.userId } : null };
+/** The caller's verified context. Every mutation checks `isAdmin` on it first. */
+async function requireAdmin(): Promise<AuthContext> {
+  return getAuthContext();
 }
 
 /**
@@ -37,14 +37,20 @@ async function logActivity(
   details?: Record<string, unknown>
 ) {
   if (!ctx.isAdmin || !ctx.userId) return;
-  const { error } = await ctx.supabase.from("activity_logs").insert({
-    admin_id: ctx.userId,
-    action,
-    entity,
-    entity_id: entityId,
-    details: details ?? null,
-  });
-  if (error) console.error("activity_log insert failed", error.message);
+  try {
+    await run(
+      "INSERT INTO activity_logs (id, admin_id, action, entity, entity_id, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      newId(),
+      ctx.userId,
+      action,
+      entity,
+      entityId,
+      details ? JSON.stringify(details) : null,
+      nowIso()
+    );
+  } catch (err) {
+    console.error("activity_log insert failed", err);
+  }
 }
 
 const DENIED: AdminResult = {
@@ -59,23 +65,22 @@ const DENIED: AdminResult = {
  * record keeps its own slug when edited.
  */
 async function uniqueSlug(
-  supabase: AuthContext["supabase"],
   table: "books" | "categories",
   base: string,
   currentId: string | null
 ): Promise<string> {
   const root = base || "item";
   // One round trip: fetch every slug that starts with the root, then pick the
-  // first free variant locally (this used to be one query per attempt).
-  let query = supabase
-    .from(table)
-    .select("slug")
-    .like("slug", `${root.replace(/[%_\\]/g, (c) => `\\${c}`)}%`)
-    .limit(1000);
-  if (currentId) query = query.neq("id", currentId);
-  const { data, error } = await query;
-  if (error) return root; // let the database be the final arbiter
-  const taken = new Set((data ?? []).map((r) => r.slug as string));
+  // first free variant locally.
+  const pattern = `${root.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  const rows = await all<{ slug: string }>(
+    table === "books"
+      ? "SELECT slug FROM books WHERE slug LIKE ? ESCAPE '\\' AND id <> ? LIMIT 1000"
+      : "SELECT slug FROM categories WHERE slug LIKE ? ESCAPE '\\' AND id <> ? LIMIT 1000",
+    pattern,
+    currentId ?? ""
+  );
+  const taken = new Set(rows.map((r) => r.slug));
   if (!taken.has(root)) return root;
   for (let n = 2; n < 1000; n++) {
     const candidate = `${root}-${n}`;
@@ -149,7 +154,6 @@ export async function saveBook(
   const [ctx, sypPerUsd] = await Promise.all([requireAdmin(), getTryPerUsd()]);
   timer.mark("auth+rate");
   if (!ctx.isAdmin) return DENIED;
-  const { supabase } = ctx;
 
   const payload = parseBookForm(formData, sypPerUsd);
   if (!payload.title || !payload.author || !payload.slug) {
@@ -158,24 +162,50 @@ export async function saveBook(
   if (payload.price_usd <= 0) {
     return { success: false, message: "Please enter a valid USD price." };
   }
-  payload.slug = await uniqueSlug(supabase, "books", payload.slug, id || null);
+  payload.slug = await uniqueSlug("books", payload.slug, id || null);
   timer.mark("slug");
 
-  let bookId: string | null = id || null;
-  if (id) {
-    const { error } = await supabase
-      .from("books")
-      .update({ ...payload, updated_at: new Date().toISOString() })
-      .eq("id", id);
-    if (error) return { success: false, message: humanizeError(error.message) };
-  } else {
-    const { data, error } = await supabase
-      .from("books")
-      .insert(payload)
-      .select("id")
-      .single();
-    if (error) return { success: false, message: humanizeError(error.message) };
-    bookId = data?.id ?? null;
+  const bookId = id || newId();
+  const { category_ids: categoryIds, gallery, ...columns } = payload;
+  const values: Record<string, string | number | null> = {
+    ...Object.fromEntries(
+      Object.entries(columns).map(([k, v]) => [k, typeof v === "boolean" ? (v ? 1 : 0) : v])
+    ),
+    gallery: JSON.stringify(gallery),
+    updated_at: nowIso(),
+  };
+  const names = Object.keys(values);
+  const write = id
+    ? stmt(
+        `UPDATE books SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ?`,
+        ...names.map((n) => values[n]),
+        id
+      )
+    : stmt(
+        `INSERT INTO books (id, ${names.join(", ")}, created_at) VALUES (?, ${names.map(() => "?").join(", ")}, ?)`,
+        bookId,
+        ...names.map((n) => values[n]),
+        values.updated_at
+      );
+
+  // The primary category is always part of the book's category set.
+  const allCategories = [...new Set([payload.category_id, ...categoryIds].filter(Boolean))] as string[];
+  try {
+    // One transaction: the book row and its category links.
+    await batch([
+      write,
+      stmt("DELETE FROM book_categories WHERE book_id = ?", bookId),
+      ...allCategories.map((categoryId, position) =>
+        stmt(
+          "INSERT INTO book_categories (book_id, category_id, position) VALUES (?, ?, ?)",
+          bookId,
+          categoryId,
+          position
+        )
+      ),
+    ]);
+  } catch (err) {
+    return { success: false, message: humanizeError(err) };
   }
   timer.mark("write");
 
@@ -190,12 +220,11 @@ export async function saveBook(
 
 export async function setBookVisibility(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
   const id = String(formData.get("id") ?? "").trim();
   const visible = formData.get("visible") === "true";
   if (!id) return;
-  await supabase.from("books").update({ is_visible: visible }).eq("id", id);
+  await run("UPDATE books SET is_visible = ?, updated_at = ? WHERE id = ?", visible ? 1 : 0, nowIso(), id);
   after(() => logActivity(ctx, visible ? "show" : "hide", "book", id));
   revalidateTag("books");
   revalidatePath(`${ADMIN_PATH}/books`);
@@ -203,15 +232,17 @@ export async function setBookVisibility(formData: FormData): Promise<void> {
 
 export async function softDeleteBook(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
   const id = String(formData.get("id") ?? "").trim();
   const restore = formData.get("restore") === "true";
   if (!id) return;
-  await supabase
-    .from("books")
-    .update({ is_deleted: !restore, is_visible: restore })
-    .eq("id", id);
+  await run(
+    "UPDATE books SET is_deleted = ?, is_visible = ?, updated_at = ? WHERE id = ?",
+    restore ? 0 : 1,
+    restore ? 1 : 0,
+    nowIso(),
+    id
+  );
   after(() => logActivity(ctx, restore ? "restore" : "delete", "book", id));
   revalidateTag("books");
   revalidatePath(`${ADMIN_PATH}/books`);
@@ -224,8 +255,7 @@ export async function saveCategory(
   formData: FormData
 ): Promise<AdminResult> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return DENIED;
+  if (!ctx.isAdmin) return DENIED;
 
   const id = String(formData.get("id") ?? "").trim();
   const name = String(formData.get("name") ?? "").trim();
@@ -234,17 +264,32 @@ export async function saveCategory(
   const payload = {
     name,
     name_en: String(formData.get("name_en") ?? "").trim() || null,
-    slug: await uniqueSlug(supabase, "categories", slugify(name), id || null),
+    slug: await uniqueSlug("categories", slugify(name), id || null),
     description: String(formData.get("description") ?? "").trim() || null,
     description_en: String(formData.get("description_en") ?? "").trim() || null,
     sort_order: Number(formData.get("sort_order")) || 0,
-    is_active: formData.get("is_active") === "on",
+    is_active: formData.get("is_active") === "on" ? 1 : 0,
   };
 
-  const { error } = id
-    ? await supabase.from("categories").update(payload).eq("id", id)
-    : await supabase.from("categories").insert(payload);
-  if (error) return { success: false, message: humanizeError(error.message) };
+  const names = Object.keys(payload) as (keyof typeof payload)[];
+  try {
+    if (id) {
+      await run(
+        `UPDATE categories SET ${names.map((n) => `${n} = ?`).join(", ")} WHERE id = ?`,
+        ...names.map((n) => payload[n]),
+        id
+      );
+    } else {
+      await run(
+        `INSERT INTO categories (id, ${names.join(", ")}, created_at) VALUES (?, ${names.map(() => "?").join(", ")}, ?)`,
+        newId(),
+        ...names.map((n) => payload[n]),
+        nowIso()
+      );
+    }
+  } catch (err) {
+    return { success: false, message: humanizeError(err) };
+  }
 
   after(() => logActivity(ctx, id ? "update" : "create", "category", id || null, { name }));
   revalidateTag("categories");
@@ -255,11 +300,11 @@ export async function saveCategory(
 
 export async function deleteCategory(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
   const id = String(formData.get("id") ?? "").trim();
   if (!id) return;
-  await supabase.from("categories").delete().eq("id", id);
+  // books.category_id is set to NULL and the category links are removed (FKs).
+  await run("DELETE FROM categories WHERE id = ?", id);
   after(() => logActivity(ctx, "delete", "category", id));
   revalidateTag("categories");
   revalidateTag("books");
@@ -270,12 +315,11 @@ export async function deleteCategory(formData: FormData): Promise<void> {
 
 export async function setUserSuspended(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, user, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
   const id = String(formData.get("id") ?? "").trim();
   const suspend = formData.get("suspend") === "true";
-  if (!id || id === user?.id) return; // never suspend yourself
-  await supabase.from("profiles").update({ is_suspended: suspend }).eq("id", id);
+  if (!id || id === ctx.userId) return; // never suspend yourself
+  await run("UPDATE profiles SET is_suspended = ? WHERE id = ?", suspend ? 1 : 0, id);
   after(() => logActivity(ctx, suspend ? "suspend" : "reinstate", "user", id));
   revalidatePath(`${ADMIN_PATH}/customers`);
 }
@@ -292,13 +336,20 @@ export async function saveSiteContent(
   value: unknown
 ): Promise<AdminResult> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return DENIED;
+  if (!ctx.isAdmin) return DENIED;
+  if (!/^[a-z_]{1,40}(__en)?$/.test(rowKey)) return { success: false, message: "Unknown content block." };
 
-  const { error } = await supabase
-    .from("site_content")
-    .upsert({ key: rowKey, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
-  if (error) return { success: false, message: humanizeError(error.message) };
+  try {
+    await run(
+      `INSERT INTO site_content (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      rowKey,
+      JSON.stringify(value ?? {}),
+      nowIso()
+    );
+  } catch (err) {
+    return { success: false, message: humanizeError(err) };
+  }
 
   after(() => logActivity(ctx, "update", "site_content", rowKey));
   revalidateTag("content");
@@ -311,13 +362,20 @@ export async function saveStoreSetting(
   value: unknown
 ): Promise<AdminResult> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return DENIED;
+  if (!ctx.isAdmin) return DENIED;
+  if (!/^[a-z_]{1,40}$/.test(key)) return { success: false, message: "Unknown setting." };
 
-  const { error } = await supabase
-    .from("store_settings")
-    .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: "key" });
-  if (error) return { success: false, message: humanizeError(error.message) };
+  try {
+    await run(
+      `INSERT INTO store_settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      key,
+      JSON.stringify(value ?? {}),
+      nowIso()
+    );
+  } catch (err) {
+    return { success: false, message: humanizeError(err) };
+  }
 
   // Prices shown in the store are always derived from USD × the current rate,
   // so changing the rate re-prices the catalogue with no per-book writes.
@@ -333,23 +391,38 @@ export async function saveStoreSetting(
 
 export async function saveTestimonial(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
 
   const id = String(formData.get("id") ?? "").trim();
   const payload = {
     name: String(formData.get("name") ?? "").trim(),
     role: String(formData.get("role") ?? "").trim() || null,
     message: String(formData.get("message") ?? "").trim(),
-    is_visible: formData.get("is_visible") === "on",
+    is_visible: formData.get("is_visible") === "on" ? 1 : 0,
     sort_order: Number(formData.get("sort_order")) || 0,
   };
   if (!payload.name || !payload.message) return;
 
   if (id) {
-    await supabase.from("testimonials").update(payload).eq("id", id);
+    await run(
+      "UPDATE testimonials SET name = ?, role = ?, message = ?, is_visible = ?, sort_order = ? WHERE id = ?",
+      payload.name,
+      payload.role,
+      payload.message,
+      payload.is_visible,
+      payload.sort_order,
+      id
+    );
   } else {
-    await supabase.from("testimonials").insert(payload);
+    await run(
+      "INSERT INTO testimonials (id, name, role, message, is_visible, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+      newId(),
+      payload.name,
+      payload.role,
+      payload.message,
+      payload.is_visible,
+      payload.sort_order
+    );
   }
 
   after(() => logActivity(ctx, id ? "update" : "create", "testimonial", id || null));
@@ -359,22 +432,22 @@ export async function saveTestimonial(formData: FormData): Promise<void> {
 
 export async function deleteTestimonial(formData: FormData): Promise<void> {
   const ctx = await requireAdmin();
-  const { supabase, isAdmin } = ctx;
-  if (!isAdmin) return;
+  if (!ctx.isAdmin) return;
   const id = String(formData.get("id") ?? "").trim();
   if (!id) return;
-  await supabase.from("testimonials").delete().eq("id", id);
+  await run("DELETE FROM testimonials WHERE id = ?", id);
   after(() => logActivity(ctx, "delete", "testimonial", id));
   revalidateTag("content");
   revalidatePath(`${ADMIN_PATH}/content`);
 }
 
-function humanizeError(message: string): string {
-  if (/duplicate key/i.test(message) && /slug/i.test(message)) {
+function humanizeError(err: unknown): string {
+  const message = err instanceof Error ? err.message : String(err);
+  if (isUniqueViolation(err) && /slug/i.test(message)) {
     return "That slug is already in use. Please choose another.";
   }
-  if (/duplicate key/i.test(message)) {
-    return "A record with these details already exists.";
-  }
-  return message;
+  if (isUniqueViolation(err)) return "A record with these details already exists.";
+  if (/FOREIGN KEY/i.test(message)) return "A selected category no longer exists. Reload the page.";
+  console.error("admin write failed", message);
+  return "Could not save. Please try again.";
 }

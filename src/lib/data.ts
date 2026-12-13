@@ -1,6 +1,14 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import { createStaticClient } from "./supabase/static";
+import { all, first } from "./db/client";
+import {
+  BOOK_COLUMNS_WITH_CATEGORY_IDS,
+  BOOK_LIST_COLUMNS,
+  BOOK_FROM,
+  toBook,
+  toCategory,
+  toTestimonial,
+} from "./db/rows";
 import type {
   Book,
   Category,
@@ -11,10 +19,7 @@ import type {
   Testimonial,
 } from "./types";
 import { DEFAULT_SITE_CONTENT, DEFAULT_STORE_SETTINGS } from "./defaults";
-import { BOOK_SELECT } from "./queries";
 import { DEFAULT_LOCALE, type Locale } from "./i18n";
-
-export { BOOK_SELECT };
 
 /*
  * All public reads are wrapped in `unstable_cache` with short revalidation
@@ -43,35 +48,30 @@ const cachedVisibleBooks = unstable_cache(
   async (optionsJson: string): Promise<Book[]> => {
     const options = JSON.parse(optionsJson) as BookQueryOptions;
     try {
-      const supabase = createStaticClient();
-      let query = supabase
-        .from("books")
-        .select(BOOK_SELECT)
-        .eq("is_visible", true)
-        .eq("is_deleted", false)
-        .order("created_at", { ascending: false });
-
-      if (options.featured) query = query.eq("is_featured", true);
-      if (options.bestseller) query = query.eq("is_bestseller", true);
-      if (options.newArrival) query = query.eq("is_new_arrival", true);
-      if (options.discounted) query = query.gt("discount_percent", 0);
+      const where = ["b.is_visible = 1", "b.is_deleted = 0"];
+      const params: (string | number)[] = [];
+      if (options.featured) where.push("b.is_featured = 1");
+      if (options.bestseller) where.push("b.is_bestseller = 1");
+      if (options.newArrival) where.push("b.is_new_arrival = 1");
+      if (options.discounted) where.push("b.discount_percent > 0");
       if (options.categoryId) {
-        // A book belongs to a category if it is the primary OR in the extras array.
-        query = query.or(
-          `category_id.eq.${options.categoryId},category_ids.cs.{${options.categoryId}}`
-        );
+        // book_categories lists every category of a book, primary included.
+        where.push("b.id IN (SELECT book_id FROM book_categories WHERE category_id = ?)");
+        params.push(options.categoryId);
       }
-      if (options.limit) query = query.limit(options.limit);
-
-      const { data, error } = await query;
-      if (error) return [];
-      return (data ?? []) as Book[];
-    } catch {
+      let sql = `SELECT ${BOOK_LIST_COLUMNS} FROM ${BOOK_FROM} WHERE ${where.join(" AND ")} ORDER BY b.created_at DESC`;
+      if (options.limit) {
+        sql += " LIMIT ?";
+        params.push(Math.max(1, Math.floor(options.limit)));
+      }
+      return (await all(sql, ...params)).map(toBook);
+    } catch (err) {
+      console.error("getVisibleBooks failed", err);
       return [];
     }
   },
   ["visible-books"],
-  { revalidate: 60, tags: [CACHE_TAGS.books] }
+  { revalidate: 300, tags: [CACHE_TAGS.books] }
 );
 
 export async function getVisibleBooks(options: BookQueryOptions = {}): Promise<Book[]> {
@@ -81,22 +81,19 @@ export async function getVisibleBooks(options: BookQueryOptions = {}): Promise<B
 const cachedBookBySlug = unstable_cache(
   async (slug: string): Promise<Book | null> => {
     try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("books")
-        .select(BOOK_SELECT)
-        .eq("slug", slug)
-        .eq("is_visible", true)
-        .eq("is_deleted", false)
-        .maybeSingle();
-      if (error) return null;
-      return (data as Book) ?? null;
-    } catch {
+      const row = await first(
+        `SELECT ${BOOK_COLUMNS_WITH_CATEGORY_IDS} FROM ${BOOK_FROM}
+          WHERE b.slug = ? AND b.is_visible = 1 AND b.is_deleted = 0`,
+        slug
+      );
+      return row ? toBook(row) : null;
+    } catch (err) {
+      console.error("getBookBySlug failed", err);
       return null;
     }
   },
   ["book-by-slug"],
-  { revalidate: 60, tags: [CACHE_TAGS.books] }
+  { revalidate: 300, tags: [CACHE_TAGS.books] }
 );
 
 export async function getBookBySlug(slug: string): Promise<Book | null> {
@@ -115,67 +112,41 @@ export async function getBookBySlug(slug: string): Promise<Book | null> {
 const cachedActiveCategories = unstable_cache(
   async (): Promise<Category[]> => {
     try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("categories")
-        .select("*")
-        .eq("is_active", true)
-        .order("sort_order", { ascending: true });
-      if (error) return [];
-      return (data ?? []) as Category[];
-    } catch {
+      return (
+        await all("SELECT * FROM categories WHERE is_active = 1 ORDER BY sort_order ASC, name ASC")
+      ).map(toCategory);
+    } catch (err) {
+      console.error("getActiveCategories failed", err);
       return [];
     }
   },
   ["active-categories"],
-  { revalidate: 300, tags: [CACHE_TAGS.categories] }
+  { revalidate: 600, tags: [CACHE_TAGS.categories] }
 );
 
 export async function getActiveCategories(): Promise<Category[]> {
   return cachedActiveCategories();
 }
 
-const cachedCategoryBySlug = unstable_cache(
-  async (slug: string): Promise<Category | null> => {
-    try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("categories")
-        .select("*")
-        .eq("slug", slug)
-        .eq("is_active", true)
-        .maybeSingle();
-      if (error) return null;
-      return (data as Category) ?? null;
-    } catch {
-      return null;
-    }
-  },
-  ["category-by-slug"],
-  { revalidate: 300, tags: [CACHE_TAGS.categories] }
-);
-
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
-  return cachedCategoryBySlug(slug);
+  // Categories are few and already cached as a list.
+  const categories = await getActiveCategories();
+  return categories.find((c) => c.slug === slug) ?? null;
 }
 
 const cachedTestimonials = unstable_cache(
   async (): Promise<Testimonial[]> => {
     try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("testimonials")
-        .select("*")
-        .eq("is_visible", true)
-        .order("sort_order", { ascending: true });
-      if (error) return [];
-      return (data ?? []) as Testimonial[];
-    } catch {
+      return (
+        await all("SELECT * FROM testimonials WHERE is_visible = 1 ORDER BY sort_order ASC")
+      ).map(toTestimonial);
+    } catch (err) {
+      console.error("getVisibleTestimonials failed", err);
       return [];
     }
   },
   ["testimonials"],
-  { revalidate: 300, tags: [CACHE_TAGS.content] }
+  { revalidate: 600, tags: [CACHE_TAGS.content] }
 );
 
 export async function getVisibleTestimonials(): Promise<Testimonial[]> {
@@ -186,45 +157,59 @@ export async function getVisibleTestimonials(): Promise<Testimonial[]> {
 const cachedLanguages = unstable_cache(
   async (): Promise<string[]> => {
     try {
-      const supabase = createStaticClient();
-      const { data } = await supabase
-        .from("books")
-        .select("language")
-        .eq("is_visible", true)
-        .eq("is_deleted", false)
-        .not("language", "is", null);
-      const set = new Set((data ?? []).map((row) => row.language as string));
-      return Array.from(set).sort();
-    } catch {
+      const rows = await all<{ language: string }>(
+        `SELECT DISTINCT language FROM books
+          WHERE is_visible = 1 AND is_deleted = 0 AND language IS NOT NULL
+          ORDER BY language`
+      );
+      return rows.map((r) => r.language);
+    } catch (err) {
+      console.error("getBookLanguages failed", err);
       return [];
     }
   },
   ["book-languages"],
-  { revalidate: 300, tags: [CACHE_TAGS.books] }
+  { revalidate: 600, tags: [CACHE_TAGS.books] }
 );
 
 export async function getBookLanguages(): Promise<string[]> {
   return cachedLanguages();
 }
 
-const cachedSiteContentRow = unstable_cache(
-  async (key: string): Promise<object | null> => {
+/** Every site_content / store_settings row in one cached read. */
+const cachedKeyValueRows = unstable_cache(
+  async (table: "site_content" | "store_settings"): Promise<Record<string, object>> => {
     try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("site_content")
-        .select("value")
-        .eq("key", key)
-        .maybeSingle();
-      if (error || !data?.value) return null;
-      return data.value as object;
-    } catch {
-      return null;
+      const rows = await all<{ key: string; value: string }>(
+        table === "site_content"
+          ? "SELECT key, value FROM site_content"
+          : "SELECT key, value FROM store_settings"
+      );
+      const out: Record<string, object> = {};
+      for (const row of rows) {
+        try {
+          out[row.key] = JSON.parse(row.value) as object;
+        } catch {
+          // ignore a malformed row; defaults fill in
+        }
+      }
+      return out;
+    } catch (err) {
+      console.error(`read ${table} failed`, err);
+      return {};
     }
   },
-  ["site-content"],
-  { revalidate: 120, tags: [CACHE_TAGS.content] }
+  ["key-value-rows"],
+  { revalidate: 600, tags: [CACHE_TAGS.content, CACHE_TAGS.settings] }
 );
+
+async function cachedSiteContentRow(key: string): Promise<object | null> {
+  return (await cachedKeyValueRows("site_content"))[key] ?? null;
+}
+
+async function cachedStoreSettingRow(key: string): Promise<object | null> {
+  return (await cachedKeyValueRows("store_settings"))[key] ?? null;
+}
 
 /** English content is stored under a `<key>__en` row; Arabic under `<key>`. */
 export function contentRowKey(key: SiteContentKey, locale: Locale): string {
@@ -240,25 +225,6 @@ export async function getSiteContent<K extends SiteContentKey>(
   if (!stored) return fallback;
   return { ...fallback, ...stored } as SiteContentMap[K];
 }
-
-const cachedStoreSettingRow = unstable_cache(
-  async (key: string): Promise<object | null> => {
-    try {
-      const supabase = createStaticClient();
-      const { data, error } = await supabase
-        .from("store_settings")
-        .select("value")
-        .eq("key", key)
-        .maybeSingle();
-      if (error || !data?.value) return null;
-      return data.value as object;
-    } catch {
-      return null;
-    }
-  },
-  ["store-settings"],
-  { revalidate: 120, tags: [CACHE_TAGS.settings] }
-);
 
 export async function getStoreSetting<K extends StoreSettingsKey>(
   key: K

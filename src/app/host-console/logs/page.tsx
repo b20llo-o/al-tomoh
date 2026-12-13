@@ -1,9 +1,8 @@
 import { PageHeader } from "@/components/admin/page-header";
 import { getLocaleT } from "@/lib/locale-server";
 import { EmptyState } from "@/components/store/empty-state";
-import { createClient } from "@/lib/supabase/server";
+import { getActivityLogs } from "@/lib/admin-data";
 import { formatDateTime } from "@/lib/utils";
-import type { ActivityLog, Profile } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -19,15 +18,7 @@ const ACTION_STYLES: Record<string, string> = {
 };
 
 export default async function LogsPage() {
-  const { t } = await getLocaleT();
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("activity_logs")
-    .select("*, admin:profiles(full_name)")
-    .order("created_at", { ascending: false })
-    .limit(200);
-
-  const logs = (data as (ActivityLog & { admin: Partial<Profile> | null })[]) ?? [];
+  const [{ t }, logs] = await Promise.all([getLocaleT(), getActivityLogs(200)]);
 
   return (
     <div>

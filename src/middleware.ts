@@ -1,74 +1,53 @@
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getEnv } from "@/lib/db/env";
 import { ADMIN_PATH } from "@/lib/defaults";
-
-type CookieToSet = { name: string; value: string; options?: CookieOptions };
+import { SESSION_COOKIE } from "@/lib/auth/session-cookie";
+import { sha256Hex } from "@/lib/auth/crypto";
 
 /**
- * This middleware runs ONLY on protected paths (see the matcher below).
- * Public storefront navigation never pays the Supabase auth round-trip,
- * which keeps page-to-page transitions fast.
+ * Runs ONLY on protected paths (see the matcher).
+ *
+ * - Customer areas: only checks that a session cookie is present; the account
+ *   layout and every data function verify the session in D1.
+ * - Host console: verifies, before anything renders, that the session belongs
+ *   to a non-suspended admin (one indexed D1 lookup). Anyone else gets a real
+ *   404 status, so the console never reveals that it exists. The layout,
+ *   every admin data function and every Server Action check again.
  */
-export async function middleware(request: NextRequest) {
-  let response = NextResponse.next({ request });
-
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!supabaseUrl || !supabaseKey) {
-    // Supabase not configured — the hidden console must never be reachable.
-    if (request.nextUrl.pathname.startsWith(ADMIN_PATH)) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    return response;
+async function isAdminSession(token: string | undefined): Promise<boolean> {
+  if (!token || token.length > 100) return false;
+  try {
+    const row = await getEnv().DB.prepare(
+      `SELECT 1 AS ok
+         FROM sessions s
+         JOIN profiles p ON p.id = s.user_id
+        WHERE s.id = ? AND s.expires_at > ? AND p.role = 'admin' AND p.is_suspended = 0`
+    )
+      .bind(await sha256Hex(token), new Date().toISOString())
+      .first<{ ok: number }>();
+    return Boolean(row);
+  } catch {
+    return false;
   }
+}
 
-  const supabase = createServerClient(supabaseUrl, supabaseKey, {
-    cookies: {
-      getAll() {
-        return request.cookies.getAll();
-      },
-      setAll(cookiesToSet: CookieToSet[]) {
-        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-        response = NextResponse.next({ request });
-        cookiesToSet.forEach(({ name, value, options }) =>
-          response.cookies.set(name, value, options)
-        );
-      },
-    },
-  });
-
-  // Verifies the session JWT locally (ES256 JWKS, cached) and refreshes it
-  // when expired — no Auth-server round trip on every request.
-  const { data } = await supabase.auth.getClaims();
-  const userId = typeof data?.claims?.sub === "string" ? data.claims.sub : null;
-
+export async function middleware(request: NextRequest) {
+  const token = request.cookies.get(SESSION_COOKIE)?.value;
   const pathname = request.nextUrl.pathname;
 
-  // ── Hidden host console ─────────────────────────────────────────────
-  // Non-admins never learn this route exists: they receive a plain 404.
   if (pathname.startsWith(ADMIN_PATH)) {
-    if (!userId) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("role, is_suspended")
-      .eq("id", userId)
-      .maybeSingle();
-    if (!profile || profile.role !== "admin" || profile.is_suspended) {
-      return NextResponse.rewrite(new URL("/404", request.url));
-    }
-    return response;
+    return (await isAdminSession(token))
+      ? NextResponse.next()
+      : NextResponse.rewrite(new URL("/404", request.url), { status: 404 });
   }
 
-  // ── Customer-only areas ─────────────────────────────────────────────
-  if (!userId) {
+  // Customer-only areas.
+  if (!token) {
     const redirect = new URL("/login", request.url);
     redirect.searchParams.set("next", pathname);
     return NextResponse.redirect(redirect);
   }
-
-  return response;
+  return NextResponse.next();
 }
 
 export const config = {

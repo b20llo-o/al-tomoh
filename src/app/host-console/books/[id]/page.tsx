@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { PageHeader } from "@/components/admin/page-header";
 import { BookForm } from "@/components/admin/book-form";
-import { createClient } from "@/lib/supabase/server";
-import { getAllCategories } from "@/lib/admin-data";
+import { getAdminBook, getAllCategories } from "@/lib/admin-data";
 import { ADMIN_PATH } from "@/lib/defaults";
 import type { Book } from "@/lib/types";
 
@@ -16,11 +15,7 @@ export default async function EditBookPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const [{ data: book }, categories] = await Promise.all([
-    supabase.from("books").select("*").eq("id", id).maybeSingle(),
-    getAllCategories(),
-  ]);
+  const [book, categories] = await Promise.all([getAdminBook(id), getAllCategories()]);
 
   if (!book) notFound();
 

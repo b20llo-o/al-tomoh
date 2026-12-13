@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ChevronLeft, MapPin, Printer, Truck } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getMyOrder } from "@/lib/account-data";
 import {
   OrderStatusBadge,
   PaymentStatusBadge,
@@ -10,7 +10,6 @@ import { OrderTimeline } from "@/components/account/order-timeline";
 import { formatPrice } from "@/lib/currency";
 import { formatDate } from "@/lib/utils";
 import { getLocaleT } from "@/lib/locale-server";
-import type { Order, OrderItem } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -20,21 +19,8 @@ export default async function OrderDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { t } = await getLocaleT();
-
-  const { data } = await supabase
-    .from("orders")
-    .select("*, order_items(*)")
-    .eq("id", id)
-    .eq("user_id", user!.id)
-    .maybeSingle();
-
-  if (!data) notFound();
-  const order = data as Order & { order_items: OrderItem[] };
+  const [{ t }, order] = await Promise.all([getLocaleT(), getMyOrder(id)]);
+  if (!order) notFound();
 
   return (
     <div>

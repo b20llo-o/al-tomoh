@@ -9,6 +9,7 @@ import { Price } from "@/components/store/price";
 import { SectionHeading } from "@/components/store/section-heading";
 import { WhatsAppOrderButton } from "@/components/store/whatsapp-order-button";
 import { getBookBySlug, getSiteContent, getVisibleBooks } from "@/lib/data";
+import { isBookWishlisted } from "@/lib/account-data";
 import { getLocaleT } from "@/lib/locale-server";
 import {
   bookAuthor,
@@ -29,7 +30,10 @@ export default async function BookPage({
   const book = await getBookBySlug(decodeURIComponent(slug));
   if (!book) notFound();
 
-  const contact = await getSiteContent("contact_info", locale);
+  const [contact, wishlisted] = await Promise.all([
+    getSiteContent("contact_info", locale),
+    isBookWishlisted(book.id),
+  ]);
 
   const title = bookTitle(book, locale);
   const author = bookAuthor(book, locale);
@@ -143,7 +147,7 @@ export default async function BookPage({
           </div>
 
           <div className="mt-7 space-y-3">
-            <BookActions book={book} />
+            <BookActions book={book} initialWishlisted={wishlisted} />
             {book.stock > 0 && contact.whatsapp && (
               <div>
                 <WhatsAppOrderButton book={book} number={contact.whatsapp} className="w-full sm:w-auto" />

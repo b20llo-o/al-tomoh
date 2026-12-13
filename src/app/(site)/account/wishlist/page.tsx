@@ -1,36 +1,18 @@
 import Link from "next/link";
 import { Trash2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { getMyWishlistBooks } from "@/lib/account-data";
 import { BookCover } from "@/components/store/book-cover";
 import { Price } from "@/components/store/price";
 import { EmptyState } from "@/components/store/empty-state";
 import { WishlistAddButton } from "@/components/account/wishlist-add-button";
 import { removeFromWishlist } from "@/app/actions/account";
-import { BOOK_SELECT } from "@/lib/queries";
 import { getLocaleT } from "@/lib/locale-server";
 import { bookAuthor, bookTitle } from "@/lib/localize";
-import type { Book } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export default async function WishlistPage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { locale, t } = await getLocaleT();
-
-  const { data } = await supabase
-    .from("wishlists")
-    .select(`book:books(${BOOK_SELECT})`)
-    .eq("user_id", user!.id)
-    .order("created_at", { ascending: false });
-
-  const books = ((data ?? [])
-    .map((row) => row.book)
-    .filter(Boolean) as unknown as Book[]).filter(
-    (b) => b.is_visible && !b.is_deleted
-  );
+  const [{ locale, t }, books] = await Promise.all([getLocaleT(), getMyWishlistBooks()]);
 
   if (books.length === 0) {
     return (

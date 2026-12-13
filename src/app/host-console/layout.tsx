@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { AdminShell } from "@/components/admin/admin-shell";
-import { getAuthContext } from "@/lib/auth-context";
+import { getAuthContext } from "@/lib/auth/guards";
 
 export const dynamic = "force-dynamic";
 

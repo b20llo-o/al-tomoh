@@ -2,8 +2,7 @@ import { PageHeader } from "@/components/admin/page-header";
 import { getLocaleT } from "@/lib/locale-server";
 import { ContentEditor } from "@/components/admin/content-editor";
 import { getSiteContent } from "@/lib/data";
-import { createClient } from "@/lib/supabase/server";
-import type { Testimonial } from "@/lib/types";
+import { getAllTestimonials } from "@/lib/admin-data";
 
 export const dynamic = "force-dynamic";
 
@@ -30,11 +29,7 @@ export default async function AdminContentPage() {
   ]);
 
   const { t } = await getLocaleT();
-  const supabase = await createClient();
-  const { data: testimonials } = await supabase
-    .from("testimonials")
-    .select("*")
-    .order("sort_order", { ascending: true });
+  const testimonials = await getAllTestimonials();
 
   return (
     <div>
@@ -44,7 +39,7 @@ export default async function AdminContentPage() {
         about={{ ar: aboutAr, en: aboutEn }}
         homepage={{ ar: homeAr, en: homeEn }}
         services={{ ar: servicesAr, en: servicesEn }}
-        testimonials={(testimonials as Testimonial[]) ?? []}
+        testimonials={testimonials}
       />
     </div>
   );

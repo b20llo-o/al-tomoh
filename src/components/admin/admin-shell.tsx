@@ -22,7 +22,7 @@ import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { useLocale } from "@/components/providers/locale-provider";
 import type { MessageKey } from "@/lib/i18n";
 import { ADMIN_PATH } from "@/lib/defaults";
-import { createClient } from "@/lib/supabase/client";
+import { signOut as serverSignOut } from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 
 const NAV: { href: string; key: MessageKey; icon: typeof LayoutDashboard; exact?: boolean }[] = [
@@ -48,8 +48,7 @@ export function AdminShell({
   const [open, setOpen] = useState(false);
 
   async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await serverSignOut();
     router.push("/");
     router.refresh();
   }

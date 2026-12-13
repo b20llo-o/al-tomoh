@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Heart, LogOut, MapPin, Package, User } from "lucide-react";
 import { useLocale } from "@/components/providers/locale-provider";
-import { createClient } from "@/lib/supabase/client";
+import { signOut as serverSignOut } from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 
 export function AccountNav() {
@@ -20,8 +20,7 @@ export function AccountNav() {
   ];
 
   async function signOut() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    await serverSignOut();
     router.push("/");
     router.refresh();
   }

@@ -1,40 +1,44 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "@/lib/auth/guards";
+import { batch, newId, nowIso, run, stmt } from "@/lib/db/client";
 import { getLocaleT } from "@/lib/locale-server";
+
+/*
+ * Customer self-service. Every statement is scoped to the signed-in user's
+ * id from the session (never an id sent by the browser), which is what the
+ * Supabase row-level-security policies used to guarantee.
+ */
 
 export interface AccountResult {
   success: boolean;
   message: string;
 }
 
-async function requireUser() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return { supabase, user };
+async function currentUserId(): Promise<string | null> {
+  return (await getAuthContext()).userId;
 }
+
+const clip = (v: FormDataEntryValue | null, max: number) => String(v ?? "").trim().slice(0, max);
 
 export async function updateProfile(
   _prev: AccountResult | null,
   formData: FormData
 ): Promise<AccountResult> {
   const { t } = await getLocaleT();
-  const { supabase, user } = await requireUser();
-  if (!user) return { success: false, message: t("common.signInFirst") };
+  const userId = await currentUserId();
+  if (!userId) return { success: false, message: t("common.signInFirst") };
 
-  const fullName = String(formData.get("full_name") ?? "").trim();
-  const phone = String(formData.get("phone") ?? "").trim();
+  const fullName = clip(formData.get("full_name"), 100);
+  const phone = clip(formData.get("phone"), 40);
   if (!fullName) return { success: false, message: t("acc.nameRequired") };
 
-  const { error } = await supabase
-    .from("profiles")
-    .update({ full_name: fullName, phone: phone || null })
-    .eq("id", user.id);
-  if (error) return { success: false, message: t("common.error") };
-
+  try {
+    await run("UPDATE profiles SET full_name = ?, phone = ? WHERE id = ?", fullName, phone || null, userId);
+  } catch {
+    return { success: false, message: t("common.error") };
+  }
   revalidatePath("/account");
   return { success: true, message: t("acc.profileSaved") };
 }
@@ -44,56 +48,93 @@ export async function saveAddress(
   formData: FormData
 ): Promise<AccountResult> {
   const { t } = await getLocaleT();
-  const { supabase, user } = await requireUser();
-  if (!user) return { success: false, message: t("common.signInFirst") };
+  const userId = await currentUserId();
+  if (!userId) return { success: false, message: t("common.signInFirst") };
 
-  const id = String(formData.get("id") ?? "").trim();
-  const payload = {
-    user_id: user.id,
-    label: String(formData.get("label") ?? "Home").trim() || "Home",
-    full_name: String(formData.get("full_name") ?? "").trim(),
-    phone: String(formData.get("phone") ?? "").trim(),
-    country: String(formData.get("country") ?? "").trim(),
-    city: String(formData.get("city") ?? "").trim(),
-    district: String(formData.get("district") ?? "").trim() || null,
-    postal_code: String(formData.get("postal_code") ?? "").trim() || null,
-    address_line: String(formData.get("address_line") ?? "").trim(),
-    is_default: formData.get("is_default") === "on",
+  const id = clip(formData.get("id"), 64);
+  const a = {
+    label: clip(formData.get("label"), 40) || "Home",
+    full_name: clip(formData.get("full_name"), 100),
+    phone: clip(formData.get("phone"), 40),
+    country: clip(formData.get("country"), 80),
+    city: clip(formData.get("city"), 80),
+    district: clip(formData.get("district"), 80) || null,
+    postal_code: clip(formData.get("postal_code"), 20) || null,
+    address_line: clip(formData.get("address_line"), 300),
+    is_default: formData.get("is_default") === "on" ? 1 : 0,
   };
-
-  if (!payload.full_name || !payload.phone || !payload.country || !payload.city || !payload.address_line) {
+  if (!a.full_name || !a.phone || !a.country || !a.city || !a.address_line) {
     return { success: false, message: t("acc.addressInvalid") };
   }
 
+  const statements = [];
   // Only one default address per customer.
-  if (payload.is_default) {
-    await supabase.from("addresses").update({ is_default: false }).eq("user_id", user.id);
+  if (a.is_default) statements.push(stmt("UPDATE addresses SET is_default = 0 WHERE user_id = ?", userId));
+  statements.push(
+    id
+      ? stmt(
+          `UPDATE addresses SET label = ?, full_name = ?, phone = ?, country = ?, city = ?, district = ?,
+                  postal_code = ?, address_line = ?, is_default = ?
+            WHERE id = ? AND user_id = ?`,
+          a.label, a.full_name, a.phone, a.country, a.city, a.district, a.postal_code, a.address_line,
+          a.is_default, id, userId
+        )
+      : stmt(
+          `INSERT INTO addresses (id, user_id, label, full_name, phone, country, city, district,
+                                  postal_code, address_line, is_default, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          newId(), userId, a.label, a.full_name, a.phone, a.country, a.city, a.district,
+          a.postal_code, a.address_line, a.is_default, nowIso()
+        )
+  );
+  try {
+    await batch(statements);
+  } catch {
+    return { success: false, message: t("common.error") };
   }
-
-  const { error } = id
-    ? await supabase.from("addresses").update(payload).eq("id", id).eq("user_id", user.id)
-    : await supabase.from("addresses").insert(payload);
-
-  if (error) return { success: false, message: t("common.error") };
 
   revalidatePath("/account/addresses");
   return { success: true, message: t("acc.addressSaved") };
 }
 
 export async function deleteAddress(formData: FormData): Promise<void> {
-  const { supabase, user } = await requireUser();
-  if (!user) return;
-  const id = String(formData.get("id") ?? "").trim();
+  const userId = await currentUserId();
+  if (!userId) return;
+  const id = clip(formData.get("id"), 64);
   if (!id) return;
-  await supabase.from("addresses").delete().eq("id", id).eq("user_id", user.id);
+  await run("DELETE FROM addresses WHERE id = ? AND user_id = ?", id, userId);
   revalidatePath("/account/addresses");
 }
 
 export async function removeFromWishlist(formData: FormData): Promise<void> {
-  const { supabase, user } = await requireUser();
-  if (!user) return;
-  const bookId = String(formData.get("book_id") ?? "").trim();
+  const userId = await currentUserId();
+  if (!userId) return;
+  const bookId = clip(formData.get("book_id"), 64);
   if (!bookId) return;
-  await supabase.from("wishlists").delete().eq("user_id", user.id).eq("book_id", bookId);
+  await run("DELETE FROM wishlists WHERE user_id = ? AND book_id = ?", userId, bookId);
   revalidatePath("/account/wishlist");
+}
+
+export type WishlistToggle = { ok: true; wishlisted: boolean } | { ok: false; signIn: true };
+
+/** Adds or removes a book from the signed-in user's wishlist. */
+export async function toggleWishlist(bookId: string, add: boolean): Promise<WishlistToggle> {
+  const userId = await currentUserId();
+  if (!userId) return { ok: false, signIn: true };
+  const id = String(bookId ?? "").slice(0, 64);
+  if (add) {
+    await run(
+      `INSERT INTO wishlists (id, user_id, book_id, created_at)
+       SELECT ?, ?, id, ? FROM books WHERE id = ? AND is_visible = 1 AND is_deleted = 0
+       ON CONFLICT(user_id, book_id) DO NOTHING`,
+      newId(),
+      userId,
+      nowIso(),
+      id
+    );
+  } else {
+    await run("DELETE FROM wishlists WHERE user_id = ? AND book_id = ?", userId, id);
+  }
+  revalidatePath("/account/wishlist");
+  return { ok: true, wishlisted: add };
 }

@@ -386,6 +386,12 @@ const en = {
   "auth.passwordShort": "Your password must be at least 8 characters.",
   "auth.passwordMismatch": "The two passwords do not match.",
   "auth.passwordUpdated": "Password updated. Taking you to your account…",
+  "auth.emailFailed": "We couldn't send the email right now. Please try again in a few minutes.",
+  "auth.invalidEmail": "Please enter a valid email address.",
+  "auth.nameRequired": "Please enter your full name.",
+  "auth.passwordLong": "Your password must be at most 128 characters.",
+  "auth.resetLinkInvalid": "This reset link is invalid or has expired. Request a new one from the sign-in page.",
+  "auth.needVerification": "Please confirm your email first — we've sent you a new code.",
 
   // Invoice
   "inv.invoice": "Invoice",
@@ -958,6 +964,12 @@ const ar: Record<MessageKey, string> = {
   "auth.passwordShort": "يجب أن تكون كلمة المرور 8 أحرف على الأقل.",
   "auth.passwordMismatch": "كلمتا المرور غير متطابقتين.",
   "auth.passwordUpdated": "تم تحديث كلمة المرور. ننقلك إلى حسابك…",
+  "auth.emailFailed": "تعذّر إرسال البريد الآن. يرجى المحاولة بعد دقائق.",
+  "auth.invalidEmail": "يرجى إدخال بريد إلكتروني صحيح.",
+  "auth.nameRequired": "يرجى إدخال الاسم الكامل.",
+  "auth.passwordLong": "يجب ألا تزيد كلمة المرور على 128 حرفًا.",
+  "auth.resetLinkInvalid": "رابط إعادة التعيين غير صالح أو انتهت صلاحيته. اطلب رابطًا جديدًا من صفحة تسجيل الدخول.",
+  "auth.needVerification": "يرجى تأكيد بريدك أولًا — أرسلنا إليك رمزًا جديدًا.",
 
   // Invoice
   "inv.invoice": "فاتورة",

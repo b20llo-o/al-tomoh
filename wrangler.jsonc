@@ -3,26 +3,101 @@
   "name": "al-tomoh",
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "keep_names": false,
   "observability": { "enabled": true, "head_sampling_rate": 1 },
-  "vars": {
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpxYmVpeW9vcndva3F1eHJvaHN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxMTIxODUsImV4cCI6MjA5ODY4ODE4NX0.JPx_PXlY0G4uukq8_CkT0INrC8-Yw_1-ouQJfQ4fY2s",
-    "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",
-    "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com"
-  },
-  // Used by `wrangler preview` (Cloudflare branch Previews). Same public,
-  // browser-safe values as above; previews share the production database
-  // until the D1 staging setup replaces it.
-  "previews": {
-    "vars": {
-      "NEXT_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpxYmVpeW9vcndva3F1eHJvaHN0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMxMTIxODUsImV4cCI6MjA5ODY4ODE4NX0.JPx_PXlY0G4uukq8_CkT0INrC8-Yw_1-ouQJfQ4fY2s",
-      "NEXT_PUBLIC_SUPABASE_URL": "https://jqbeiyoorwokquxrohst.supabase.co",
-      "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com"
-    }
-  },
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+
+  // Public, non-secret settings. Secrets (BREVO_API_KEY) are set with
+  // `wrangler secret put` / the dashboard and never live in this file.
+  "vars": {
+    "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com",
+    "IMAGES_BASE_URL": "https://images.al-tomoh.com",
+    "UPLOAD_PREFIX": "covers/",
+    "EMAIL_FROM": "no-reply@al-tomoh.com",
+    "EMAIL_FROM_NAME": "مكتبة الطموح"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "al-tomoh-db",
+      "database_id": "dfad08ea-13ad-4f42-8286-4aa77ed9c0c9",
+      "migrations_dir": "migrations"
+    },
+    // OpenNext tag cache (revalidateTag) — same database, `revalidations` table.
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "al-tomoh-db",
+      "database_id": "dfad08ea-13ad-4f42-8286-4aa77ed9c0c9"
+    }
+  ],
+  "r2_buckets": [
+    // Book covers, served publicly from IMAGES_BASE_URL.
+    { "binding": "COVERS", "bucket_name": "al-tomoh-images" },
+    // OpenNext incremental cache (unstable_cache data).
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "al-tomoh-cache" }
+  ],
+
+  // Cloudflare branch Previews (`wrangler preview`) run against the staging
+  // database and cache; uploads go under a separate "staging/" prefix.
+  "previews": {
+    "vars": {
+      "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com",
+      "IMAGES_BASE_URL": "https://images.al-tomoh.com",
+      "UPLOAD_PREFIX": "staging/covers/",
+      "EMAIL_FROM": "no-reply@al-tomoh.com",
+      "EMAIL_FROM_NAME": "مكتبة الطموح"
+    },
+    "d1_databases": [
+      {
+        "binding": "DB",
+        "database_name": "al-tomoh-db-staging",
+        "database_id": "e7c51689-d3b1-44a5-981d-5f77406f48c5",
+        "migrations_dir": "migrations"
+      },
+      {
+        "binding": "NEXT_TAG_CACHE_D1",
+        "database_name": "al-tomoh-db-staging",
+        "database_id": "e7c51689-d3b1-44a5-981d-5f77406f48c5"
+      }
+    ],
+    "r2_buckets": [
+      { "binding": "COVERS", "bucket_name": "al-tomoh-images" },
+      { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "al-tomoh-cache-staging" }
+    ]
+  },
+
+  "env": {
+    // Separate staging Worker: `opennextjs-cloudflare deploy --env staging`.
+    "staging": {
+      "name": "al-tomoh-staging",
+      "vars": {
+        "NEXT_PUBLIC_SITE_URL": "https://al-tomoh.com",
+        "IMAGES_BASE_URL": "https://images.al-tomoh.com",
+        "UPLOAD_PREFIX": "staging/covers/",
+        "EMAIL_FROM": "no-reply@al-tomoh.com",
+        "EMAIL_FROM_NAME": "مكتبة الطموح"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "al-tomoh-db-staging",
+          "database_id": "e7c51689-d3b1-44a5-981d-5f77406f48c5",
+          "migrations_dir": "migrations"
+        },
+        {
+          "binding": "NEXT_TAG_CACHE_D1",
+          "database_name": "al-tomoh-db-staging",
+          "database_id": "e7c51689-d3b1-44a5-981d-5f77406f48c5"
+        }
+      ],
+      "r2_buckets": [
+        { "binding": "COVERS", "bucket_name": "al-tomoh-images" },
+        { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "al-tomoh-cache-staging" }
+      ]
+    }
   }
 }

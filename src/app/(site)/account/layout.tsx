@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthContext } from "@/lib/auth/guards";
 import { AccountNav } from "@/components/account/account-nav";
 import { getLocaleT } from "@/lib/locale-server";
 
@@ -10,19 +10,10 @@ export default async function AccountLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) redirect("/login?next=/account");
+  const { userId, profile } = await getAuthContext();
+  if (!userId) redirect("/login?next=/account");
 
   const { t } = await getLocaleT();
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("full_name")
-    .eq("id", user.id)
-    .maybeSingle();
 
   return (
     <div className="container-page py-14 sm:py-16">

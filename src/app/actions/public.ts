@@ -1,7 +1,10 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { all, newId, nowIso, run, isUniqueViolation } from "@/lib/db/client";
+import { BOOK_FROM, BOOK_LIST_COLUMNS, toBook } from "@/lib/db/rows";
+import { clientIp, rateLimit } from "@/lib/auth/rate-limit";
 import { getLocaleT } from "@/lib/locale-server";
+import type { Book } from "@/lib/types";
 
 export interface ActionResult {
   success: boolean;
@@ -16,21 +19,22 @@ export async function subscribeToNewsletter(
 ): Promise<ActionResult> {
   const { t } = await getLocaleT();
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  if (!EMAIL_RE.test(email)) {
+  if (email.length > 254 || !EMAIL_RE.test(email)) {
     return { success: false, message: t("news.invalid") };
   }
-
   try {
-    const supabase = await createClient();
-    const { error } = await supabase.from("newsletter_subscribers").insert({ email });
-    if (error) {
-      if (error.code === "23505") {
-        return { success: true, message: t("news.already") };
-      }
+    if (!(await rateLimit(`newsletter:ip:${await clientIp()}`, 10, 3_600_000))) {
       return { success: false, message: t("common.error") };
     }
+    await run(
+      "INSERT INTO newsletter_subscribers (id, email, created_at) VALUES (?, ?, ?)",
+      newId(),
+      email,
+      nowIso()
+    );
     return { success: true, message: t("news.success") };
-  } catch {
+  } catch (err) {
+    if (isUniqueViolation(err)) return { success: true, message: t("news.already") };
     return { success: false, message: t("common.error") };
   }
 }
@@ -40,12 +44,12 @@ export async function sendContactMessage(
   formData: FormData
 ): Promise<ActionResult> {
   const { t } = await getLocaleT();
-  const name = String(formData.get("name") ?? "").trim();
+  const name = String(formData.get("name") ?? "").trim().slice(0, 120);
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
-  const subject = String(formData.get("subject") ?? "").trim();
+  const subject = String(formData.get("subject") ?? "").trim().slice(0, 200);
   const message = String(formData.get("message") ?? "").trim();
 
-  if (!name || !message || !EMAIL_RE.test(email)) {
+  if (!name || !message || email.length > 254 || !EMAIL_RE.test(email)) {
     return { success: false, message: t("contact.invalid") };
   }
   if (message.length > 5000) {
@@ -53,15 +57,41 @@ export async function sendContactMessage(
   }
 
   try {
-    const supabase = await createClient();
-    const { error } = await supabase
-      .from("contact_messages")
-      .insert({ name, email, subject: subject || null, message });
-    if (error) {
+    if (!(await rateLimit(`contact:ip:${await clientIp()}`, 5, 3_600_000))) {
       return { success: false, message: t("common.error") };
     }
+    await run(
+      "INSERT INTO contact_messages (id, name, email, subject, message, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      newId(),
+      name,
+      email,
+      subject || null,
+      message,
+      nowIso()
+    );
     return { success: true, message: t("contact.success") };
   } catch {
     return { success: false, message: t("common.error") };
+  }
+}
+
+/**
+ * Current, purchasable version of each book in the cart. Hidden, deleted or
+ * removed books fall out — prices are never trusted from the browser.
+ */
+export async function getCartBooks(bookIds: string[]): Promise<Book[]> {
+  const ids = [...new Set((Array.isArray(bookIds) ? bookIds : []).map(String))]
+    .filter((id) => /^[0-9a-f-]{36}$/i.test(id))
+    .slice(0, 90); // D1 allows 100 bound parameters per statement
+  if (ids.length === 0) return [];
+  try {
+    const rows = await all(
+      `SELECT ${BOOK_LIST_COLUMNS} FROM ${BOOK_FROM}
+        WHERE b.id IN (${ids.map(() => "?").join(", ")}) AND b.is_visible = 1 AND b.is_deleted = 0`,
+      ...ids
+    );
+    return rows.map(toBook);
+  } catch {
+    return [];
   }
 }

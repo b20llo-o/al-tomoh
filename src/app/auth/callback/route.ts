@@ -1,23 +1,10 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { createClient } from "@/lib/supabase/server";
 
 /**
- * Exchanges the auth code from email confirmation / password-recovery links
- * for a session, then forwards the visitor to a safe in-app path.
+ * Old confirmation / recovery links (sent by the previous auth system) point
+ * here. They can no longer be exchanged, so send the visitor to sign in,
+ * where an unconfirmed account receives a fresh code.
  */
-export async function GET(request: NextRequest) {
-  const { searchParams, origin } = new URL(request.url);
-  const code = searchParams.get("code");
-  const rawNext = searchParams.get("next");
-  const next = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/account";
-
-  if (code) {
-    const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) {
-      return NextResponse.redirect(`${origin}${next}`);
-    }
-  }
-
-  return NextResponse.redirect(`${origin}/login?error=auth`);
+export function GET(request: NextRequest) {
+  return NextResponse.redirect(new URL("/login", request.url));
 }
