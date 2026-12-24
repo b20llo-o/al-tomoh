@@ -1,5 +1,5 @@
 import "server-only";
-import { all, first, likeContains } from "@/lib/db/client";
+import { all, containsAny, first } from "@/lib/db/client";
 import {
   BOOK_COLUMNS_WITH_CATEGORY_IDS,
   BOOK_FROM,
@@ -119,10 +119,9 @@ export async function getAdminBooks({
   const term = q.trim().slice(0, 100);
   if (term) {
     where.push(
-      `(b.title LIKE ?1 ESCAPE '\\' OR b.title_en LIKE ?1 ESCAPE '\\' OR b.author LIKE ?1 ESCAPE '\\'
-        OR b.author_en LIKE ?1 ESCAPE '\\' OR b.publisher LIKE ?1 ESCAPE '\\')`
+      containsAny(["b.title", "b.title_en", "b.author", "b.author_en", "b.publisher"], 1)
     );
-    params.push(likeContains(term));
+    params.push(term);
   }
   const whereSql = where.join(" AND ");
 

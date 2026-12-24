@@ -45,9 +45,14 @@ export async function batch(statements: D1PreparedStatement[]): Promise<D1Result
 export const nowIso = () => new Date().toISOString();
 export const newId = () => crypto.randomUUID();
 
-/** Escapes LIKE wildcards; use with `LIKE ? ESCAPE '\'`. */
-export function likeContains(term: string): string {
-  return `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+/**
+ * SQL that is true when any of `columns` contains bound parameter `?param`,
+ * ignoring ASCII case (as LIKE did). Uses instr() rather than LIKE because D1
+ * rejects LIKE patterns over 50 bytes, about 25 Arabic letters. The term is a
+ * plain bound string, so it needs no wildcard escaping.
+ */
+export function containsAny(columns: readonly string[], param: number): string {
+  return `(${columns.map((c) => `instr(lower(${c}), lower(?${param})) > 0`).join(" OR ")})`;
 }
 
 export function isUniqueViolation(err: unknown): boolean {

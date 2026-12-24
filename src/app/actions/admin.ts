@@ -70,14 +70,15 @@ async function uniqueSlug(
   currentId: string | null
 ): Promise<string> {
   const root = base || "item";
-  // One round trip: fetch every slug that starts with the root, then pick the
-  // first free variant locally.
-  const pattern = `${root.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+  // One round trip: fetch the root and every "root-N" variant, then pick the
+  // first free one locally. Not LIKE: D1 rejects LIKE patterns over 50 bytes
+  // ("LIKE or GLOB pattern too complex"), and an Arabic title passes that at
+  // about 25 letters, which made such books impossible to save.
   const rows = await all<{ slug: string }>(
     table === "books"
-      ? "SELECT slug FROM books WHERE slug LIKE ? ESCAPE '\\' AND id <> ? LIMIT 1000"
-      : "SELECT slug FROM categories WHERE slug LIKE ? ESCAPE '\\' AND id <> ? LIMIT 1000",
-    pattern,
+      ? "SELECT slug FROM books WHERE (slug = ?1 OR substr(slug, 1, length(?1) + 1) = ?1 || '-') AND id <> ?2 LIMIT 1000"
+      : "SELECT slug FROM categories WHERE (slug = ?1 OR substr(slug, 1, length(?1) + 1) = ?1 || '-') AND id <> ?2 LIMIT 1000",
+    root,
     currentId ?? ""
   );
   const taken = new Set(rows.map((r) => r.slug));

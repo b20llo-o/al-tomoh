@@ -1,7 +1,7 @@
 import { BookGrid } from "@/components/store/book-grid";
 import { SearchFilters } from "@/components/store/search-filters";
 import { unstable_cache } from "next/cache";
-import { all, likeContains } from "@/lib/db/client";
+import { all, containsAny } from "@/lib/db/client";
 import { BOOK_FROM, BOOK_LIST_COLUMNS, toBook } from "@/lib/db/rows";
 import {
   getActiveCategories,
@@ -23,6 +23,8 @@ interface SearchParams {
   sort?: string;
 }
 
+const SEARCH_COLUMNS = ["b.title", "b.title_en", "b.author", "b.author_en", "b.publisher"];
+
 /**
  * Catalogue search. Results are cached per filter combination for a few
  * minutes (admin edits revalidate the "books" tag), so repeated searches
@@ -37,13 +39,8 @@ const cachedSearch = unstable_cache(
 
       const q = params.q?.trim().slice(0, 100);
       if (q) {
-        binds.push(likeContains(q));
-        const n = binds.length;
-        where.push(
-          `(b.title LIKE ?${n} ESCAPE '\\' OR b.title_en LIKE ?${n} ESCAPE '\\'
-            OR b.author LIKE ?${n} ESCAPE '\\' OR b.author_en LIKE ?${n} ESCAPE '\\'
-            OR b.publisher LIKE ?${n} ESCAPE '\\')`
-        );
+        binds.push(q);
+        where.push(containsAny(SEARCH_COLUMNS, binds.length));
       }
       if (params.category) {
         binds.push(params.category);
