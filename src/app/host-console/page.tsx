@@ -36,6 +36,7 @@ export default async function DashboardPage() {
               {t("adm.lowStock")}
             </h2>
             <Link
+              prefetch={false}
               href={`${ADMIN_PATH}/books`}
               className="text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400"
             >
@@ -48,6 +49,7 @@ export default async function DashboardPage() {
             <ul className="space-y-2">
               {stats.lowStockBooks.map((book) => (
                 <Link
+                  prefetch={false}
                   key={book.id}
                   href={`${ADMIN_PATH}/books/${book.id}`}
                   className="flex items-center justify-between gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-navy-900/5 dark:hover:bg-parchment-100/5"
@@ -84,6 +86,7 @@ export default async function DashboardPage() {
             <ul className="space-y-2">
               {stats.recentBooks.map((book) => (
                 <Link
+                  prefetch={false}
                   key={book.id}
                   href={`${ADMIN_PATH}/books/${book.id}`}
                   className="flex items-center justify-between gap-3 rounded-xl px-3 py-3 transition-colors hover:bg-navy-900/5 dark:hover:bg-parchment-100/5"
