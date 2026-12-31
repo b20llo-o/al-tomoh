@@ -64,7 +64,7 @@ export function AdminShell({
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-navy-900/10 px-5 dark:border-parchment-100/10">
-          <Link href={ADMIN_PATH} className="flex items-center gap-2.5">
+          <Link prefetch={false} href={ADMIN_PATH} className="flex items-center gap-2.5">
             <LogoMark className="h-8 w-8" />
             <span className="font-display text-base font-semibold text-navy-950 dark:text-parchment-50">
               {t("adm.console")}
@@ -87,6 +87,7 @@ export function AdminShell({
               : pathname.startsWith(item.href);
             return (
               <Link
+                prefetch={false}
                 key={item.href}
                 href={item.href}
                 onClick={() => setOpen(false)}
@@ -106,6 +107,7 @@ export function AdminShell({
 
         <div className="border-t border-navy-900/10 p-3 dark:border-parchment-100/10">
           <Link
+            prefetch={false}
             href="/"
             className="flex items-center gap-3 rounded-lg px-3.5 py-2.5 text-sm font-medium text-navy-900/70 hover:bg-navy-900/5 dark:text-parchment-100/70 dark:hover:bg-parchment-100/10"
           >

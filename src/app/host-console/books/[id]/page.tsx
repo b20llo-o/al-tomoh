@@ -22,6 +22,7 @@ export default async function EditBookPage({
   return (
     <div>
       <Link
+        prefetch={false}
         href={`${ADMIN_PATH}/books`}
         className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-brand-600 dark:hover:text-brand-400"
       >

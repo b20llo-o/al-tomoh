@@ -28,7 +28,7 @@ export default async function AdminBooksPage({
         title={t("adm.books")}
         description={t("adm.booksDesc")}
         action={
-          <Link href={`${ADMIN_PATH}/books/new`} className="btn-primary">
+          <Link prefetch={false} href={`${ADMIN_PATH}/books/new`} className="btn-primary">
             <Plus className="h-4 w-4" strokeWidth={1.75} />
             {t("adm.addBook")}
           </Link>
