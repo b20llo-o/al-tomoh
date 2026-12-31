@@ -77,6 +77,7 @@ export function BooksTable({
         <div className="flex rounded-xl border border-navy-900/10 p-1 dark:border-parchment-100/15">
           {tabs.map((tab) => (
             <Link
+              prefetch={false}
               key={tab.key}
               href={hrefFor({ tab: tab.key, q: "" })}
               className={cn(
@@ -171,6 +172,7 @@ export function BooksTable({
                         {!book.is_deleted && (
                           <>
                             <Link
+                              prefetch={false}
                               href={`${ADMIN_PATH}/books/${book.id}`}
                               className="flex h-8 w-8 items-center justify-center rounded-lg text-navy-900/60 hover:bg-navy-900/5 hover:text-brand-600 dark:text-parchment-100/60 dark:hover:bg-parchment-100/10"
                               aria-label={t("adm.edit")}
@@ -236,12 +238,12 @@ export function BooksTable({
         <span>{t("adm.pageOf", { page, pages, total })}</span>
         <div className="flex gap-2">
           {page > 1 ? (
-            <Link href={hrefFor({ page: page - 1 })} className="btn-outline px-3 py-1.5">
+            <Link prefetch={false} href={hrefFor({ page: page - 1 })} className="btn-outline px-3 py-1.5">
               {t("adm.prevPage")}
             </Link>
           ) : null}
           {page < pages ? (
-            <Link href={hrefFor({ page: page + 1 })} className="btn-outline px-3 py-1.5">
+            <Link prefetch={false} href={hrefFor({ page: page + 1 })} className="btn-outline px-3 py-1.5">
               {t("adm.nextPage")}
             </Link>
           ) : null}
