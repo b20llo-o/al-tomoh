@@ -173,7 +173,7 @@ export function BooksTable({
                           <>
                             <Link
                               prefetch={false}
-                              href={`${ADMIN_PATH}/books/${book.id}`}
+                              href={`${ADMIN_PATH}/books/${book.id}?back=${encodeURIComponent(hrefFor({ page }))}`}
                               className="flex h-8 w-8 items-center justify-center rounded-lg text-navy-900/60 hover:bg-navy-900/5 hover:text-brand-600 dark:text-parchment-100/60 dark:hover:bg-parchment-100/10"
                               aria-label={t("adm.edit")}
                             >

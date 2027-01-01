@@ -8,6 +8,7 @@ import { all, batch, isUniqueViolation, newId, nowIso, run, stmt } from "@/lib/d
 import { createTimer } from "@/lib/timing";
 import { getTryPerUsd } from "@/lib/data";
 import { ADMIN_PATH } from "@/lib/defaults";
+import { booksListReturn } from "@/lib/admin-return";
 import { slugify } from "@/lib/utils";
 import type {
   SiteContentKey,
@@ -216,7 +217,8 @@ export async function saveBook(
 
   // Redirecting from the server renders the list in this same response; the
   // client used to push + refresh, which loaded the whole catalogue twice.
-  redirect(`${ADMIN_PATH}/books`);
+  // Go back to the list page the admin came from, not page 1.
+  redirect(booksListReturn(formData.get("return_to")));
 }
 
 export async function setBookVisibility(formData: FormData): Promise<void> {

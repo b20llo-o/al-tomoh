@@ -1,4 +1,5 @@
 import "server-only";
+import { unstable_cache } from "next/cache";
 import { all, containsAny, first } from "@/lib/db/client";
 import {
   BOOK_COLUMNS_WITH_CATEGORY_IDS,
@@ -95,6 +96,22 @@ export interface AdminBooksPage {
 }
 
 /**
+ * Book count for a tab without a search, cached under the "books" tag that
+ * every book save, hide and delete revalidates. Counting reads every matching
+ * index entry (~900 rows), and it ran on each visit to the list.
+ */
+const countAdminBooks = unstable_cache(
+  async (tab: AdminBookTab): Promise<number> => {
+    const where =
+      tab === "deleted" ? "is_deleted = 1" : `is_deleted = 0 AND is_visible = ${tab === "active" ? 1 : 0}`;
+    const row = await first<{ n: number }>(`SELECT COUNT(*) AS n FROM books WHERE ${where}`);
+    return row?.n ?? 0;
+  },
+  ["admin-book-count"],
+  { tags: ["books"], revalidate: 3600 }
+);
+
+/**
  * One page of the admin catalogue, filtered and searched in the database.
  * The list used to fetch every column of every book (1.5MB+ and growing by
  * ~1.9KB per book) on each visit, which is why each save felt slower than the
@@ -125,8 +142,12 @@ export async function getAdminBooks({
   }
   const whereSql = where.join(" AND ");
 
-  const [countRow, rows] = await Promise.all([
-    first<{ n: number }>(`SELECT COUNT(*) AS n FROM books b WHERE ${whereSql}`, ...params),
+  const [total, rows] = await Promise.all([
+    term
+      ? first<{ n: number }>(`SELECT COUNT(*) AS n FROM books b WHERE ${whereSql}`, ...params).then(
+          (r) => r?.n ?? 0
+        )
+      : countAdminBooks(tab),
     all<Record<string, unknown>>(
       `SELECT b.id, b.title, b.title_en, b.author, b.author_en, b.publisher, b.price_usd,
               b.price_try, b.stock, b.is_visible, b.is_deleted,
@@ -139,7 +160,6 @@ export async function getAdminBooks({
     ),
   ]);
 
-  const total = countRow?.n ?? 0;
   return {
     books: rows.map((r) => ({
       id: String(r.id),
