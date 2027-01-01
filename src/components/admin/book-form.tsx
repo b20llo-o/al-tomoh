@@ -12,9 +12,12 @@ import { cn } from "@/lib/utils";
 export function BookForm({
   categories,
   book,
+  returnTo,
 }: {
   categories: Category[];
   book?: Book;
+  /** The books-list page (tab, search, page) to go back to after saving. */
+  returnTo?: string;
 }) {
   const { t } = useLocale();
   const [coverUrl, setCoverUrl] = useState(book?.cover_url ?? "");
@@ -70,6 +73,7 @@ export function BookForm({
   return (
     <form action={formAction} className="grid gap-6 lg:grid-cols-[1fr_300px]">
       {book && <input type="hidden" name="id" value={book.id} />}
+      {returnTo && <input type="hidden" name="return_to" value={returnTo} />}
       <input type="hidden" name="cover_url" value={coverUrl} />
 
       <div className="space-y-6">
